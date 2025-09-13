@@ -2,10 +2,13 @@ from google import genai
 from google.genai import types
 from dotenv import load_dotenv
 import os
+import time
+from datetime import datetime
 
 # 允许模型调用的函数
 from hot_topic import get_hot_topic
 from pipeline import PodcastPipeline
+from model_usage_tracker import ModelUsageTracker
 
 # 定义获取热点的函数信息
 get_hot_topic_declaration = {
@@ -77,6 +80,9 @@ class ChatMemory:
 # 创建对话记忆实例
 chat_memory = ChatMemory()
 
+# 创建模型使用情况跟踪器
+usage_tracker = ModelUsageTracker()
+
 def process_user_input(user_input):
     """处理用户输入并生成回复"""
     # 添加用户消息到对话历史
@@ -85,6 +91,9 @@ def process_user_input(user_input):
     # 获取完整的对话历史
     contents = chat_memory.get_conversation_history()
     
+    # 记录开始时间
+    start_time = datetime.now()
+    
     # 发送请求到模型
     response = client.models.generate_content(
         model="gemini-2.5-flash",
@@ -92,6 +101,11 @@ def process_user_input(user_input):
         config=config,
     )
     
+    # 记录结束时间
+    end_time = datetime.now()
+    
+    print(f"未处理的repsonse是：{response}")
+
     # 处理模型响应
     response_text = ""
     function_call = None
@@ -101,6 +115,30 @@ def process_user_input(user_input):
             response_text += part.text
         if hasattr(part, 'function_call') and part.function_call:
             function_call = part.function_call
+    
+    # 记录模型使用情况
+    if hasattr(response, 'usage_metadata') and response.usage_metadata:
+        function_call_dict = None
+        if function_call:
+            function_call_dict = {
+                "name": function_call.name,
+                "args": dict(function_call.args) if function_call.args else {}
+            }
+        
+        usage_tracker.log_model_usage(
+            model_name=response.model_version,
+            start_time=start_time,
+            end_time=end_time,
+            usage_metadata={
+                'prompt_token_count': response.usage_metadata.prompt_token_count,
+                'candidates_token_count': response.usage_metadata.candidates_token_count,
+                'total_token_count': response.usage_metadata.total_token_count
+            },
+            response_id=response.response_id,
+            user_input=user_input,
+            model_response=response_text,
+            function_call=function_call_dict
+        )
     
     # 如果有函数调用，执行函数
     if function_call:
@@ -151,4 +189,8 @@ def start_interactive_chat():
 
 # 如果直接运行此脚本，启动交互式聊天
 if __name__ == "__main__":
-    start_interactive_chat()
+    try:
+        start_interactive_chat()
+    finally:
+        # 确保在程序退出时关闭数据库连接
+        usage_tracker.close()
