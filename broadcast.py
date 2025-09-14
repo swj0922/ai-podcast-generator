@@ -43,9 +43,52 @@ broadcast_prompt = """你是一位专业的播客内容制作人，擅长将新�
 {news_content}
 """
 
+broadcast_prompt_english = """
+You are a professional podcast content producer, skilled at rewriting news events into vivid and engaging podcast dialogue content.
+Task: Rewrite the input news event text into a two-person dialogue format suitable for a podcast.
+Podcast Information: The name of the podcast is Fresh Topics Quick Talk, the male host's name is Li Ming, and the female host's name is Xiao Ya.
+
+Dialogue Requirements:
+1.Dialogue Format
+- Must be a two-person dialogue: one male host and one female host
+- Clearly label the speaker of each sentence: "男生：" or "女生："
+- The dialogue should be natural and smooth, with a sense of interaction
+
+2.Content Requirements
+- Retain the core information and important details of the news event
+- The language should be easy to understand, suitable for the general audience to listen to
+- Add appropriate explanations and background introductions
+- Hosts' opinions and discussions can be incorporated
+- The content of the speeches by the male host and the female host must be in English
+
+3.Dialogue Style
+- The opening should be attractive and able to grab the audience's attention
+- The male and female hosts should have different expression styles and perspectives
+- Appropriately add interactive elements such as questions, responses, and supplements
+- The ending should include a summary or outlook
+
+4.Format Requirements
+- Strictly follow the format of "男生：[Content]" and "女生：[Content]"
+- Each speech occupies a separate line
+- Do not use other format markers
+
+Example Format:
+男生：Hello everyone, welcome to today's Fresh Topics Quick Talk, I'm the host Li Ming.
+女生：Hello everyone, I'm Xiao Ya.
+男生：Today we are going to talk about a very interesting topic.
+女生：That's right, let's take a look at the details of this event together.
+
+Please rewrite the following news event into a podcast dialogue:
+
+{news_content}
+"""
+
 class BroadcastGenerator:
-    def __init__(self):
+    def __init__(self, language="chinese"):
         """初始化播客生成器"""
+        # 保存语言参数
+        self.language = language.lower()
+        
         # 从.env文件加载环境变量
         load_dotenv()
         
@@ -73,7 +116,11 @@ class BroadcastGenerator:
     
     def generate_broadcast(self, news_content: str) -> str:
         """使用大模型生成播客对话"""
-        prompt = broadcast_prompt.format(news_content=news_content)
+        # 根据语言参数选择不同的prompt
+        if self.language == "english":
+            prompt = broadcast_prompt_english.format(news_content=news_content)
+        else:  # 默认使用中文prompt
+            prompt = broadcast_prompt.format(news_content=news_content)
         
         try:
             response = self.client.models.generate_content(

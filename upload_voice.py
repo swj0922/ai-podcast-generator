@@ -3,14 +3,15 @@ import time
 import os
 
 # 配置信息（需在Buzzsprout平台获取API密钥）
-API_KEY = "f6b39020948d55b12084535de48bf4da"
-PODCAST_ID = "2537103"
+API_KEY = "9c0914471d0a2b48cd293548e39a33b0"
+PODCAST_ID = "2537273"
 BASE_URL = f"https://www.buzzsprout.com/api/{PODCAST_ID}"
 
 # 上传音频文件的函数
-def upload_episode_to_buzzsprout(title, audio_file_path, description):
+#def upload_episode_to_buzzsprout(title, audio_file_path, description):
+def upload_episode_to_buzzsprout(title, audio_file_path='podcast_output/audio_output/merged_broadcast.mp3'):
     url = f"{BASE_URL}/episodes.json"
-    
+
     # 检查文件是否存在并获取文件大小
     if not os.path.exists(audio_file_path):
         print(f"错误：音频文件不存在: {audio_file_path}")
@@ -38,7 +39,7 @@ def upload_episode_to_buzzsprout(title, audio_file_path, description):
         # 构建请求数据
         data = {
             "title": title,
-            "description": description,
+            #"description": description,
             # 可添加其他参数：发布时间、标签等
         }
         
@@ -46,7 +47,7 @@ def upload_episode_to_buzzsprout(title, audio_file_path, description):
         print("发送API请求...")
         print(f"请求URL: {url}")
         print(f"使用Token认证: Token token={API_KEY[:10]}...")
-        print(f"参数: title={title}, description={description}")
+        #print(f"参数: title={title}, description={description}")
         print(f"文件参数: audio_file={os.path.basename(audio_file_path)}")
         
         response = requests.post(
@@ -91,5 +92,5 @@ if __name__ == "__main__":
     upload_episode_to_buzzsprout(
         title="我的新节目-带音频文件",
         audio_file_path=r"D:\桌面\学习资料\项目\播客制作\podcast_output_20250914_131415\audio_output\merged_broadcast.mp3",
-        description="这是一期测试节目，包含音频文件"
+        #description="这是一期测试节目，包含音频文件"
     )

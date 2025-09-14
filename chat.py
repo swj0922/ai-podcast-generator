@@ -8,6 +8,9 @@ from datetime import datetime
 # 允许模型调用的函数
 from hot_topic import get_hot_topic
 from pipeline import PodcastPipeline
+from upload_voice import upload_episode_to_buzzsprout
+
+# 使用mysql记录模型生成信息
 from model_usage_tracker import ModelUsageTracker
 
 # 定义获取热点的函数信息
@@ -37,8 +40,49 @@ gen_broadcast_declaration = {
                 "type": "string",
                 "description": "要生成播客的话题",
             },
+            "language": {
+                "type": "string",
+                "enum": ["english", "chinese"],
+                "description": "播客具体内容所使用的语言，可供选择的语言有：english和chinese",
+            },
         },
-        "required": ["specific_topic"],
+        "required": ["specific_topic", "language"],
+    },
+}
+
+'''
+upload_voice_declaration = {
+    "name": "upload_voice",
+    "description": "将生成好的播客上传到Buzzsprout平台",
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "title": {
+                "type": "string",
+                "description": "播客的标题",
+            },
+            "audio_file_path": {
+                "type": "string",
+                "description": "播客音频文件的本地路径",
+            },
+        },
+        "required": ["title", "audio_file_path"],
+    },
+}'''
+
+
+upload_voice_declaration = {
+    "name": "upload_voice",
+    "description": "将生成好的播客上传到Buzzsprout平台",
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "title": {
+                "type": "string",
+                "description": "播客的标题",
+            }
+        },
+        "required": ["title"],
     },
 }
 
@@ -49,7 +93,7 @@ load_dotenv()
 gemini_api_key = os.getenv("GEMINI_API_KEY")
 
 client = genai.Client()
-tools = types.Tool(function_declarations=[get_hot_topic_declaration, gen_broadcast_declaration])
+tools = types.Tool(function_declarations=[get_hot_topic_declaration, gen_broadcast_declaration, upload_voice_declaration])
 config = types.GenerateContentConfig(tools=[tools])
 
 # 定义对话历史类，用于维护记忆功能
@@ -156,7 +200,14 @@ def process_user_input(user_input):
             # 将函数执行结果添加到对话历史
             chat_memory.add_message("model", f"已生成播客：{result}")
             return f"已生成播客：{result}"
-    
+
+        elif function_call.name == "upload_voice":
+            result = upload_episode_to_buzzsprout(**function_call.args)
+            print(f"Function execution result: {result}")
+            # 将函数执行结果添加到对话历史
+            chat_memory.add_message("model", f"已上传播客：{result}")
+            return f"已上传播客：{result}"
+            
     # 如果没有函数调用，添加模型回复到对话历史
     if response_text:
         chat_memory.add_message("model", response_text)

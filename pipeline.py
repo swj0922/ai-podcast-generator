@@ -22,11 +22,12 @@ from pcmtomp3 import pcm_to_mp3
 class PodcastPipeline:
     """播客制作完整流水线"""
     
-    def __init__(self):
+    def __init__(self, language='english'):
         """初始化流水线"""
-        self.timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        self.output_dir = f"podcast_output_{self.timestamp}"
-        
+        #self.timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        #self.output_dir = f"podcast_output_{self.timestamp}"
+        self.output_dir = "podcast_output"  # 固定输出目录
+
         # 创建输出目录
         os.makedirs(self.output_dir, exist_ok=True)
         
@@ -98,7 +99,7 @@ class PodcastPipeline:
             print(f"文章生成失败: {e}")
             return ""
     
-    def step3_generate_broadcast(self, article_file: str) -> str:
+    def step3_generate_broadcast(self, article_file: str, language: str) -> str:
         """步骤3：将新闻文章转换为播客脚本"""
         print("\n" + "="*50)
         print("步骤3：生成播客脚本")
@@ -107,7 +108,7 @@ class PodcastPipeline:
         try:
             # 初始化播客生成器
             if not self.broadcast_generator:
-                self.broadcast_generator = BroadcastGenerator()
+                self.broadcast_generator = BroadcastGenerator(language=language)
             
             # 生成播客脚本
             broadcast_file = os.path.join(self.output_dir, "broadcast_script.txt")
@@ -190,7 +191,7 @@ class PodcastPipeline:
             print(f"音频转换失败: {e}")
             return ""
     
-    def broadcast_pipeline(self, specific_topic: str = None) -> Dict[str, str]:
+    def broadcast_pipeline(self, specific_topic: str = None, language: str = 'english') -> Dict[str, str]:
         """运行完整的播客制作流水线"""
         print("\n" + "="*60)
         print("🎙️  播客制作完整流水线启动  🎙️")
@@ -223,7 +224,7 @@ class PodcastPipeline:
             results['article_file'] = article_file
             
             # 步骤3：生成播客脚本
-            broadcast_file = self.step3_generate_broadcast(article_file)
+            broadcast_file = self.step3_generate_broadcast(article_file, language)
             if not broadcast_file:
                 print("❌ 播客脚本生成失败，流水线终止")
                 return results
@@ -262,5 +263,5 @@ class PodcastPipeline:
     
 
 if __name__ == "__main__":
-    pipeline = PodcastPipeline()
-    results = pipeline.broadcast_pipeline(specific_topic="专家解读东风-5C打击范围覆盖全球")
+    pipeline = PodcastPipeline(language='english')
+    results = pipeline.broadcast_pipeline(specific_topic="专家解读东风-5C打击范围覆盖全球", language='english')
