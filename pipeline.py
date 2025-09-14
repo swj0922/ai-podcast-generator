@@ -16,7 +16,7 @@ from search import NewsDeepSearch
 from gen_text import ArticleGenerator
 from broadcast import BroadcastGenerator
 from voice import process_broadcast_to_speech
-from pcmtowav import pcm_to_wav
+from pcmtomp3 import pcm_to_mp3
 
 
 class PodcastPipeline:
@@ -149,12 +149,13 @@ class PodcastPipeline:
             return ""
     
     def step5_convert_audio(self, pcm_file: str) -> str:
-        """步骤5：转换音频格式（PCM -> WAV）"""
+        """步骤5：转换音频格式（PCM -> MP3）"""
         print("\n" + "="*50)
         print("步骤5：转换音频格式")
         print("="*50)
         
         try:
+            '''
             # 生成WAV文件路径
             wav_file = pcm_file.replace('.pcm', '.wav')
             
@@ -169,6 +170,21 @@ class PodcastPipeline:
             
             print(f"音频转换完成：{wav_file}")
             return wav_file
+            '''
+            # 生成mp3文件路径
+            mp3_file = pcm_file.replace('.pcm', '.mp3')
+            
+            # 转换音频格式
+            pcm_to_mp3(
+                pcm_file=pcm_file,
+                mp3_file=mp3_file,
+                sample_rate=24000,
+                bit_depth=16,
+                channels=1
+            )
+            
+            print(f"音频转换完成：{mp3_file}")
+            return mp3_file
             
         except Exception as e:
             print(f"音频转换失败: {e}")
@@ -191,7 +207,7 @@ class PodcastPipeline:
         
         try:
             # 步骤1：搜索新闻
-            search_file = self.step2_search_news(specific_topic)
+            search_file = self.step1_search_news(specific_topic)
             if not search_file:
                 print("❌ 新闻搜索失败，流水线终止")
                 return results
@@ -199,7 +215,7 @@ class PodcastPipeline:
             results['search_file'] = search_file
             
             # 步骤2：生成文章
-            article_file = self.step3_generate_article(search_file)
+            article_file = self.step2_generate_article(search_file)
             if not article_file:
                 print("❌ 文章生成失败，流水线终止")
                 return results
@@ -207,7 +223,7 @@ class PodcastPipeline:
             results['article_file'] = article_file
             
             # 步骤3：生成播客脚本
-            broadcast_file = self.step4_generate_broadcast(article_file)
+            broadcast_file = self.step3_generate_broadcast(article_file)
             if not broadcast_file:
                 print("❌ 播客脚本生成失败，流水线终止")
                 return results
@@ -215,7 +231,7 @@ class PodcastPipeline:
             results['broadcast_file'] = broadcast_file
             
             # 步骤4：生成语音
-            audio_file = self.step5_generate_voice(broadcast_file)
+            audio_file = self.step4_generate_voice(broadcast_file)
             if not audio_file:
                 print("❌ 语音生成失败，流水线终止")
                 return results
@@ -223,7 +239,7 @@ class PodcastPipeline:
             results['audio_file'] = audio_file
             
             # 步骤5：转换音频格式
-            final_audio = self.step6_convert_audio(audio_file)
+            final_audio = self.step5_convert_audio(audio_file)
             if not final_audio:
                 print("❌ 音频转换失败，但PCM文件已生成")
                 results['final_audio'] = audio_file

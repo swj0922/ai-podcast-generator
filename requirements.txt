@@ -4,4 +4,3 @@ google-genai
 asyncio
 python-dotenv
 dashscope
-mysql-connector-python

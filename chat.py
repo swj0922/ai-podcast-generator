@@ -103,8 +103,6 @@ def process_user_input(user_input):
     
     # 记录结束时间
     end_time = datetime.now()
-    
-    print(f"未处理的repsonse是：{response}")
 
     # 处理模型响应
     response_text = ""
