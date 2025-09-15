@@ -5,3 +5,7 @@ asyncio
 python-dotenv
 dashscope
 openai
+streamlit
+mysql-connector-python
+pandas
+plotly
