@@ -1,6 +1,6 @@
 import os
 import sys
-from google import genai
+from model_manager import model_manager
 from dotenv import load_dotenv
 
 broadcast_prompt = """你是一位专业的播客内容制作人，擅长将新闻事件改写为生动有趣的播客对话内容。
@@ -84,7 +84,7 @@ Please rewrite the following news event into a podcast dialogue:
 """
 
 class BroadcastGenerator:
-    def __init__(self, language="chinese"):
+    def __init__(self, language="chinese", model_name="gemini-2.5-flash"):
         """初始化播客生成器"""
         # 保存语言参数
         self.language = language.lower()
@@ -92,14 +92,9 @@ class BroadcastGenerator:
         # 从.env文件加载环境变量
         load_dotenv()
         
-        # 获取Gemini API密钥
-        gemini_api_key = os.getenv("GEMINI_API_KEY")
-        if not gemini_api_key:
-            print("错误：未找到GEMINI_API_KEY环境变量")
-            sys.exit(1)
-        
-        # 初始化Gemini客户端
-        self.client = genai.Client()
+        # 使用模型管理器获取模型
+        self.model = model_manager.get_model(model_name)
+        print(f"播客生成器已初始化，使用模型：{model_name}")
     
     def read_article_file(self, file_path: str) -> str:
         """读取生成的新闻文章文件"""
@@ -123,11 +118,15 @@ class BroadcastGenerator:
             prompt = broadcast_prompt.format(news_content=news_content)
         
         try:
-            response = self.client.models.generate_content(
-                model="gemini-2.5-flash", 
-                contents=prompt
-            )
-            return response.text.strip()
+            response = self.model.generate_content(prompt)
+            
+            # 提取生成的文本
+            if isinstance(response, dict) and "text" in response:
+                return response["text"].strip()
+            elif hasattr(response, 'text'):
+                return response.text.strip()
+            else:
+                return str(response).strip()
         except Exception as e:
             print(f"播客生成失败: {e}")
             return f"播客生成失败: {str(e)}"
@@ -173,7 +172,7 @@ class BroadcastGenerator:
 def main():
     """主函数"""
     # 初始化播客生成器
-    generator = BroadcastGenerator()
+    generator = BroadcastGenerator(model_name="gemini-2.5-flash")
     
     # 查找generated_article文件
     article_files = [f for f in os.listdir('.') if f.startswith('generated_article') and f.endswith('.txt')]

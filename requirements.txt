@@ -4,3 +4,4 @@ google-genai
 asyncio
 python-dotenv
 dashscope
+openai

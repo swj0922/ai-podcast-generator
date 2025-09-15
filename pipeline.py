@@ -24,8 +24,12 @@ class PodcastPipeline:
     
     def __init__(self, language='english'):
         """初始化流水线"""
-        #self.timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        #self.output_dir = f"podcast_output_{self.timestamp}"
+        # 从.env文件加载环境变量
+        #load_dotenv()
+        
+        # 获取模型名称
+        self.model_name = os.getenv("MODEL_NAME", "gemini-2.5-flash")
+            
         self.output_dir = "podcast_output"  # 固定输出目录
 
         # 创建输出目录
@@ -37,6 +41,7 @@ class PodcastPipeline:
         self.broadcast_generator = None
         
         print(f"播客制作流水线已初始化，输出目录：{self.output_dir}")
+        print(f"使用的模型：{self.model_name}")
     
     def step1_search_news(self, topic: str) -> str:
         """步骤1：对选定话题进行新闻搜索"""
@@ -55,7 +60,7 @@ class PodcastPipeline:
             
             # 初始化搜索器
             if not self.searcher:
-                self.searcher = NewsDeepSearch(tavily_api_key)
+                self.searcher = NewsDeepSearch(tavily_api_key, self.model_name)
             
             # 执行搜索
             search_results = self.searcher.deep_search(topic)
@@ -82,7 +87,7 @@ class PodcastPipeline:
         try:
             # 初始化文章生成器
             if not self.article_generator:
-                self.article_generator = ArticleGenerator()
+                self.article_generator = ArticleGenerator(model_name=self.model_name)
             
             # 生成文章
             article_file = os.path.join(self.output_dir, "generated_article.txt")
@@ -108,7 +113,7 @@ class PodcastPipeline:
         try:
             # 初始化播客生成器
             if not self.broadcast_generator:
-                self.broadcast_generator = BroadcastGenerator(language=language)
+                self.broadcast_generator = BroadcastGenerator(language=language, model_name=self.model_name)
             
             # 生成播客脚本
             broadcast_file = os.path.join(self.output_dir, "broadcast_script.txt")
@@ -263,5 +268,25 @@ class PodcastPipeline:
     
 
 if __name__ == "__main__":
+    # 从.env文件加载环境变量
+    load_dotenv()
+    
+    # 获取模型名称
+    model_name = os.getenv("MODEL_NAME", "gemini-2.5-flash")
+    
+    # 示例用法
     pipeline = PodcastPipeline(language='english')
-    results = pipeline.broadcast_pipeline(specific_topic="专家解读东风-5C打击范围覆盖全球", language='english')
+    
+    # 执行播客制作流水线
+    result = pipeline.broadcast_pipeline(
+        topic="人工智能的最新发展",
+        language='english',
+        search_model=model_name
+    )
+    
+    print("\n播客制作完成！")
+    print(f"搜索结果文件：{result.get('search_file')}")
+    print(f"文章文件：{result.get('article_file')}")
+    print(f"播客脚本文件：{result.get('broadcast_file')}")
+    print(f"音频文件：{result.get('audio_file')}")
+    print(f"最终文件：{result.get('final_file')}")

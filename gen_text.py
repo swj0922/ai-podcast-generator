@@ -1,22 +1,17 @@
 import os
 import sys
-from google import genai
+from model_manager import model_manager
 from dotenv import load_dotenv
 
 class ArticleGenerator:
-    def __init__(self):
+    def __init__(self, model_name="gemini-2.5-flash"):
         """初始化文章生成器"""
         # 从.env文件加载环境变量
         load_dotenv()
         
-        # 获取Gemini API密钥
-        gemini_api_key = os.getenv("GEMINI_API_KEY")
-        if not gemini_api_key:
-            print("错误：未找到GEMINI_API_KEY环境变量")
-            sys.exit(1)
-        
-        # 初始化Gemini客户端
-        self.client = genai.Client()
+        # 使用模型管理器获取模型
+        self.model = model_manager.get_model(model_name)
+        print(f"文章生成器已初始化，使用模型：{model_name}")
     
     def read_news_file(self, file_path: str) -> str:
         """读取新闻搜索结果文件"""
@@ -33,7 +28,7 @@ class ArticleGenerator:
     
     
     def generate_article(self, content: str) -> str:
-        """使用Gemini生成文章"""
+        """使用模型生成文章"""
         article_prompt = f"""
 基于以下新闻搜索结果，请撰写一篇完整的新闻文章。
 
@@ -50,11 +45,15 @@ class ArticleGenerator:
 """
         
         try:
-            response = self.client.models.generate_content(
-                model="gemini-2.5-flash", 
-                contents=article_prompt
-            )
-            return response.text.strip()
+            response = self.model.generate_content(article_prompt)
+            
+            # 提取生成的文本
+            if isinstance(response, dict) and "text" in response:
+                return response["text"].strip()
+            elif hasattr(response, 'text'):
+                return response.text.strip()
+            else:
+                return str(response).strip()
         except Exception as e:
             print(f"文章生成失败: {e}")
             return f"文章生成失败: {str(e)}"
@@ -100,7 +99,7 @@ class ArticleGenerator:
 def main():
     """主函数"""
     # 初始化文章生成器
-    generator = ArticleGenerator()
+    generator = ArticleGenerator(model_name="gemini-2.5-flash")
     
     # 处理默认的新闻文件
     input_file = "news_search.txt"

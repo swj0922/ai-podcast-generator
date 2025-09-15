@@ -2,17 +2,22 @@ import asyncio
 import concurrent.futures
 from typing import List, Dict
 from tavily import TavilyClient
-from google import genai
 import sys
 import os
-import json
 from dotenv import load_dotenv
 
+# 导入模型管理器
+from model_manager import model_manager
+
 class NewsDeepSearch:
-    def __init__(self, tavily_api_key: str):
+    def __init__(self, tavily_api_key: str, model_name="gemini-2.5-flash"):
         """初始化搜索客户端"""
         self.tavily_client = TavilyClient(api_key=tavily_api_key)
-        self.client = genai.Client()
+        load_dotenv()
+        
+        # 使用模型管理器获取模型实例
+        self.model = model_manager.get_model(model_name)
+        print(f"新闻搜索器已初始化，使用模型：{model_name}")
     
 
     def search_news(self, query: str, max_results: int = 5) -> List[Dict]:
@@ -30,8 +35,8 @@ class NewsDeepSearch:
             print(f"搜索失败 '{query}': {e}")
             return []
     
-    def summarize_with_gemini(self, content: str, original_question: str) -> str:
-        """使用Gemini对内容进行总结"""
+    def summarize_with_model(self, content: str, original_question: str) -> str:
+        """使用指定模型对内容进行总结"""
         summarize_prompt = f"""
         请总结以下内容，只保留与主题相关的信息：
         
@@ -47,9 +52,15 @@ class NewsDeepSearch:
         """
         
         try:
-            response = self.client.models.generate_content(
-                model="gemini-2.5-flash", contents=summarize_prompt)
-            return response.text.strip()
+            response = self.model.generate_content(summarize_prompt)
+            
+            # 提取生成的文本
+            if isinstance(response, dict) and "text" in response:
+                return response["text"].strip()
+            elif hasattr(response, 'text'):
+                return response.text.strip()
+            else:
+                return str(response).strip()
         except Exception as e:
             print(f"总结失败: {e}")
             return ""
@@ -64,7 +75,7 @@ class NewsDeepSearch:
                 'original_content': ''
             }
 
-        summary = self.summarize_with_gemini(content, original_question)
+        summary = self.summarize_with_model(content, original_question)
         
         return {
             'title': result.get('title', ''),

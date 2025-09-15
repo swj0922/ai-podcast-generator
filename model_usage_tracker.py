@@ -70,12 +70,11 @@ class ModelUsageTracker:
                 response_time DATETIME NOT NULL,
                 duration_s INT NOT NULL,
                 prompt_tokens INT NOT NULL,
-                candidates_tokens INT NOT NULL,
+                completion_tokens INT NOT NULL,
                 total_tokens INT NOT NULL,
-                response_id VARCHAR(255),
                 user_input TEXT,
                 model_response TEXT,
-                function_call JSON,
+                function_call TEXT,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             )
             """
@@ -92,10 +91,9 @@ class ModelUsageTracker:
                        start_time: datetime, 
                        end_time: datetime,
                        usage_metadata: Dict[str, Any],
-                       response_id: str,
                        user_input: str,
                        model_response: str,
-                       function_call: Optional[Dict[str, Any]] = None):
+                       function_call: str):
         """
         记录模型使用情况
         
@@ -104,7 +102,6 @@ class ModelUsageTracker:
             start_time: 请求开始时间
             end_time: 请求结束时间
             usage_metadata: 使用元数据，包含token计数等信息
-            response_id: 响应ID
             user_input: 用户输入
             model_response: 模型响应
             function_call: 函数调用信息（如果有）
@@ -122,26 +119,25 @@ class ModelUsageTracker:
             insert_query = """
             INSERT INTO model_usage_logs (
                 model_name, request_time, response_time, duration_s,
-                prompt_tokens, candidates_tokens, total_tokens,
-                response_id, user_input, model_response, function_call
-            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                prompt_tokens, completion_tokens, total_tokens,
+                user_input, model_response, function_call
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             """
             
             # 将函数调用信息转换为JSON字符串
-            function_call_json = json.dumps(function_call) if function_call else None
+            #function_call_json = json.dumps(function_call) if function_call else None
             
             cursor.execute(insert_query, (
                 model_name,
                 start_time,
                 end_time,
                 duration_s,
-                usage_metadata.get('prompt_token_count', 0),
-                usage_metadata.get('candidates_token_count', 0),
-                usage_metadata.get('total_token_count', 0),
-                response_id,
+                usage_metadata.get('prompt_tokens', 0),
+                usage_metadata.get('completion_tokens', 0),
+                usage_metadata.get('total_tokens', 0),
                 user_input,
                 model_response,
-                function_call_json
+                function_call
             ))
             
             self.connection.commit()

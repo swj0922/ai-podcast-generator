@@ -1,8 +1,5 @@
-from google import genai
-from google.genai import types
 from dotenv import load_dotenv
 import os
-import time
 from datetime import datetime
 
 # 允许模型调用的函数
@@ -12,6 +9,9 @@ from upload_voice import upload_episode_to_buzzsprout
 
 # 使用mysql记录模型生成信息
 from model_usage_tracker import ModelUsageTracker
+
+# 导入模型管理器
+from model_manager import model_manager
 
 # 定义获取热点的函数信息
 get_hot_topic_declaration = {
@@ -44,32 +44,11 @@ gen_broadcast_declaration = {
                 "type": "string",
                 "enum": ["english", "chinese"],
                 "description": "播客具体内容所使用的语言，可供选择的语言有：english和chinese",
-            },
+            }
         },
         "required": ["specific_topic", "language"],
     },
 }
-
-'''
-upload_voice_declaration = {
-    "name": "upload_voice",
-    "description": "将生成好的播客上传到Buzzsprout平台",
-    "parameters": {
-        "type": "object",
-        "properties": {
-            "title": {
-                "type": "string",
-                "description": "播客的标题",
-            },
-            "audio_file_path": {
-                "type": "string",
-                "description": "播客音频文件的本地路径",
-            },
-        },
-        "required": ["title", "audio_file_path"],
-    },
-}'''
-
 
 upload_voice_declaration = {
     "name": "upload_voice",
@@ -89,12 +68,14 @@ upload_voice_declaration = {
 # 从.env文件加载环境变量
 load_dotenv()
 
-# 获取Gemini API密钥
-gemini_api_key = os.getenv("GEMINI_API_KEY")
+# 获取模型名称
+MODEL_NAME = os.getenv("MODEL_NAME", "gemini-2.5-flash")  # 若没有设置模型，则默认使用gemini-2.5-flash
 
-client = genai.Client()
-tools = types.Tool(function_declarations=[get_hot_topic_declaration, gen_broadcast_declaration, upload_voice_declaration])
-config = types.GenerateContentConfig(tools=[tools])
+# 获取模型实例
+model = model_manager.get_model(MODEL_NAME)
+
+# 定义工具列表
+tools = [get_hot_topic_declaration, gen_broadcast_declaration, upload_voice_declaration]
 
 # 定义对话历史类，用于维护记忆功能
 class ChatMemory:
@@ -103,9 +84,10 @@ class ChatMemory:
     
     def add_message(self, role, text):
         """添加消息到对话历史"""
-        self.conversation_history.append(
-            types.Content(role=role, parts=[types.Part(text=text)])
-        )
+        self.conversation_history.append({
+            "role": role,
+            "text": text
+        })
     
     def get_conversation_history(self):
         """获取完整的对话历史"""
@@ -139,70 +121,88 @@ def process_user_input(user_input):
     start_time = datetime.now()
     
     # 发送请求到模型
-    response = client.models.generate_content(
-        model="gemini-2.5-flash",
-        contents=contents,
-        config=config,
-    )
+    response = model.generate_content_with_tools(contents, tools)
     
     # 记录结束时间
     end_time = datetime.now()
 
     # 处理模型响应
-    response_text = ""
-    function_call = None
-    
-    for part in response.candidates[0].content.parts:
-        if hasattr(part, 'text') and part.text:
-            response_text += part.text
-        if hasattr(part, 'function_call') and part.function_call:
-            function_call = part.function_call
-    
+    response_text = response.get("text")
+    function_call = response.get("function_call")
+    model_version = MODEL_NAME
+    usage_metadata = response.get("usage_metadata")
+
     # 记录模型使用情况
-    if hasattr(response, 'usage_metadata') and response.usage_metadata:
+    if usage_metadata:
         function_call_dict = None
+        func_name = None
         if function_call:
+            # 所有模型现在都返回OpenAI格式的字典类型
+            func_name = function_call.get("name", None)
+            func_args = function_call.get("arguments", {})
+            # 如果arguments是字符串，需要解析为字典
+            if isinstance(func_args, str):
+                try:
+                    import json
+                    func_args = json.loads(func_args)
+                except:
+                    func_args = {}
             function_call_dict = {
-                "name": function_call.name,
-                "args": dict(function_call.args) if function_call.args else {}
+                "name": func_name,
+                "args": func_args
             }
         
         usage_tracker.log_model_usage(
-            model_name=response.model_version,
+            model_name=model_version,
             start_time=start_time,
             end_time=end_time,
             usage_metadata={
-                'prompt_token_count': response.usage_metadata.prompt_token_count,
-                'candidates_token_count': response.usage_metadata.candidates_token_count,
-                'total_token_count': response.usage_metadata.total_token_count
+                'prompt_tokens': usage_metadata.get("prompt_tokens", 0),
+                'completion_tokens': usage_metadata.get("completion_tokens", 0),
+                'total_tokens': usage_metadata.get("total_tokens", 0)
             },
-            response_id=response.response_id,
             user_input=user_input,
             model_response=response_text,
-            function_call=function_call_dict
+            function_call=func_name 
         )
     
     # 如果有函数调用，执行函数
     if function_call:
         print(f"Function call: {function_call}")
         
-        if function_call.name == "get_hot_topic":
-            result = get_hot_topic(**function_call.args)
+        func_name = function_call.get("name")
+        func_args = function_call.get("arguments", {})
+        # 如果arguments是字符串，需要解析为字典
+        if isinstance(func_args, str):
+            try:
+                import json
+                func_args = json.loads(func_args)
+            except:
+                func_args = {}
+        
+        if func_name == "get_hot_topic":
+            result = get_hot_topic(**func_args)
             print(f"Function execution result: {result}")
             # 将函数执行结果添加到对话历史
             chat_memory.add_message("model", f"获取到热点话题：{result}")
             return f"获取到热点话题：{result}"
             
-        elif function_call.name == "gen_broadcast":
+        elif func_name == "gen_broadcast":
+            specific_topic = func_args.get("specific_topic")
+            language = func_args.get("language")
+            
             pipeline = PodcastPipeline()
-            result = pipeline.broadcast_pipeline(**function_call.args)
+            result = pipeline.broadcast_pipeline(
+                specific_topic=specific_topic, 
+                language=language
+            )
             print(f"Function execution result: {result}")
             # 将函数执行结果添加到对话历史
             chat_memory.add_message("model", f"已生成播客：{result}")
             return f"已生成播客：{result}"
 
-        elif function_call.name == "upload_voice":
-            result = upload_episode_to_buzzsprout(**function_call.args)
+        elif func_name == "upload_voice":
+            result = upload_episode_to_buzzsprout(**func_args)
             print(f"Function execution result: {result}")
             # 将函数执行结果添加到对话历史
             chat_memory.add_message("model", f"已上传播客：{result}")
