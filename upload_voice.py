@@ -4,7 +4,7 @@ import os
 
 # 导入Prometheus监控模块
 try:
-    from prometheus_metrics import monitor_function_usage, metrics
+    from backened.monitoring.prometheus import monitor_function_usage, metrics
     PROMETHEUS_AVAILABLE = True
 except ImportError:
     print("警告：未找到prometheus_metrics模块，监控功能将不可用")

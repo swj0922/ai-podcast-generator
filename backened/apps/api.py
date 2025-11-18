@@ -1,0 +1,592 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+播客制作系统 FastAPI 后端
+提供聊天、播客生成和管理功能的API接口
+"""
+
+import os
+import sys
+import time
+import uuid
+import json
+import asyncio
+from datetime import datetime
+from typing import Optional, List, Dict, Any
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException, BackgroundTasks, UploadFile, File, Form
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, JSONResponse
+from pydantic import BaseModel, Field
+import uvicorn
+
+# 添加项目根目录到系统路径
+project_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+if project_root not in sys.path:
+    sys.path.insert(0, project_root)
+
+# 导入项目模块
+from backened.apps.chat import process_user_input, chat_memory
+from backened.apps.pipeline import PodcastPipeline
+from backened.core.hot_topic import get_hot_topic
+from backened.integrations.upload import upload_episode_to_buzzsprout
+
+# 导入模型管理器
+from backened.db.model_manager import model_manager
+
+# 导入Prometheus指标监控
+try:
+    from backened.monitoring.prometheus import metrics, monitor_model_call, monitor_function_usage
+    PROMETHEUS_AVAILABLE = True
+except ImportError:
+    print("警告：未找到prometheus_metrics模块，监控功能将不可用")
+    PROMETHEUS_AVAILABLE = False
+
+# 从.env文件加载环境变量
+from dotenv import load_dotenv
+load_dotenv()
+
+# 获取模型名称
+MODEL_NAME = os.getenv("MODEL_NAME", "gemini-2.5-flash")
+
+# 创建FastAPI应用
+app = FastAPI(
+    title="播客制作系统API",
+    description="提供播客生成、聊天交互和管理功能的API服务",
+    version="1.0.0"
+)
+
+# 配置CORS
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],  # 生产环境中应该设置为具体的前端域名
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# 数据模型定义
+class ChatRequest(BaseModel):
+    message: str = Field(..., description="用户输入的消息")
+    type: str = Field(default="general", description="聊天类型: general, science, bedtime, jokes")
+    session_id: Optional[str] = Field(None, description="会话ID，用于维护对话上下文")
+
+class ChatResponse(BaseModel):
+    response: str = Field(..., description="AI助手的回复")
+    timestamp: str = Field(..., description="回复时间戳")
+    session_id: str = Field(..., description="会话ID")
+
+class PodcastGenerateRequest(BaseModel):
+    topic: str = Field(..., description="播客主题")
+    type: str = Field(..., description="播客类型: news, jokes, bedtime, science")
+    language: str = Field(default="chinese", description="语言: chinese, english")
+    audience_age: Optional[int] = Field(None, description="目标受众年龄（仅睡前故事需要）")
+    description: Optional[str] = Field(None, description="详细描述")
+
+class PodcastInfo(BaseModel):
+    id: str = Field(..., description="播客ID")
+    title: str = Field(..., description="播客标题")
+    type: str = Field(..., description="播客类型")
+    status: str = Field(..., description="状态: 处理中, 已完成, 失败")
+    duration: Optional[str] = Field(None, description="时长")
+    created_at: str = Field(..., description="创建时间")
+    audio_file: Optional[str] = Field(None, description="音频文件路径")
+    script_file: Optional[str] = Field(None, description="脚本文件路径")
+
+class AudioFileInfo(BaseModel):
+    id: str = Field(..., description="文件ID")
+    filename: str = Field(..., description="文件名")
+    size: str = Field(..., description="文件大小")
+    duration: str = Field(..., description="音频时长")
+    created_at: str = Field(..., description="创建时间")
+    podcast_id: str = Field(..., description="关联的播客ID")
+    podcast_title: str = Field(..., description="关联的播客标题")
+
+# 内存存储（生产环境中应该使用数据库）
+podcasts_db = {}
+audio_files_db = {}
+chat_sessions = {}
+generation_tasks = {}
+
+# API路由
+@app.get("/")
+async def root():
+    """根路径，返回API信息"""
+    return {
+        "message": "播客制作系统API",
+        "version": "1.0.0",
+        "docs": "/docs",
+        "model": MODEL_NAME
+    }
+
+@app.get("/health")
+async def health_check():
+    """健康检查端点"""
+    return {"status": "healthy", "timestamp": datetime.now().isoformat()}
+
+@app.post("/api/chat", response_model=ChatResponse)
+async def chat(request: ChatRequest):
+    """聊天接口，处理用户消息并返回AI回复"""
+    try:
+        # 获取或创建会话ID
+        session_id = request.session_id or str(uuid.uuid4())
+        
+        # 记录开始时间
+        start_time = datetime.now()
+        
+        # 处理用户输入
+        response_text = process_user_input(request.message)
+        
+        # 记录结束时间
+        end_time = datetime.now()
+        duration = (end_time - start_time).total_seconds()
+        
+        # 记录指标
+        if PROMETHEUS_AVAILABLE:
+            try:
+                metrics.record_function_usage("chat_api")
+                metrics.record_api_request("chat", duration, True)
+            except Exception as e:
+                print(f"记录指标失败: {e}")
+        
+        # 返回响应
+        return ChatResponse(
+            response=response_text,
+            timestamp=end_time.isoformat(),
+            session_id=session_id
+        )
+    except Exception as e:
+        # 记录错误指标
+        if PROMETHEUS_AVAILABLE:
+            try:
+                metrics.record_api_request("chat", 0, False)
+            except Exception:
+                pass
+        
+        raise HTTPException(status_code=500, detail=f"处理聊天请求失败: {str(e)}")
+
+@app.get("/api/chat/history")
+async def get_chat_history():
+    """获取聊天历史记录"""
+    try:
+        # 这里应该从数据库获取实际的聊天历史
+        # 目前返回模拟数据
+        mock_history = [
+            {
+                "id": "1",
+                "title": "关于AI技术的讨论",
+                "date": "2023-11-15 14:30",
+                "type": "science",
+                "message_count": 8
+            },
+            {
+                "id": "2",
+                "title": "科普播客内容生成",
+                "date": "2023-11-14 16:45",
+                "type": "science",
+                "message_count": 12
+            },
+            {
+                "id": "3",
+                "title": "睡前故事创作",
+                "date": "2023-11-13 10:20",
+                "type": "bedtime",
+                "message_count": 6
+            },
+            {
+                "id": "4",
+                "title": "笑话内容生成",
+                "date": "2023-11-12 09:15",
+                "type": "jokes",
+                "message_count": 5
+            },
+        ]
+        return {"history": mock_history}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"获取聊天历史失败: {str(e)}")
+
+@app.get("/api/chat/history/{session_id}")
+async def get_chat_session(session_id: str):
+    """获取特定会话的聊天记录"""
+    try:
+        # 这里应该从数据库获取实际的会话记录
+        # 目前返回模拟数据
+        if session_id == "1":
+            mock_messages = [
+                {
+                    "id": "1",
+                    "type": "user",
+                    "content": "请帮我生成一个关于人工智能的科普播客",
+                    "timestamp": "14:30:00",
+                },
+                {
+                    "id": "2",
+                    "type": "ai",
+                    "content": "好的，我来为您生成一个关于人工智能的科普播客。您希望重点介绍AI的哪个方面呢？比如：\n1. AI的发展历程\n2. 当前AI技术的应用\n3. AI的未来发展趋势\n4. AI的伦理问题",
+                    "timestamp": "14:30:15",
+                },
+                {
+                    "id": "3",
+                    "type": "user",
+                    "content": "我想了解AI在日常生活中的应用",
+                    "timestamp": "14:31:00",
+                },
+                {
+                    "id": "4",
+                    "type": "ai",
+                    "content": "AI在日常生活中的应用非常广泛，包括：\n\n1. 智能手机助手：如Siri、Google Assistant\n2. 推荐系统：电商平台、视频平台的个性化推荐\n3. 智能家居：语音控制家电、自动化场景\n4. 导航应用：实时路况分析、最优路线规划\n\n这些应用大大提高了我们的生活便利性...",
+                    "timestamp": "14:31:20",
+                },
+            ]
+            return {"messages": mock_messages}
+        else:
+            return {"messages": []}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"获取会话记录失败: {str(e)}")
+
+@app.post("/api/podcasts/generate")
+async def generate_podcast(request: PodcastGenerateRequest, background_tasks: BackgroundTasks):
+    """生成播客接口，异步处理"""
+    try:
+        # 创建播客记录
+        podcast_id = str(uuid.uuid4())
+        created_at = datetime.now().isoformat()
+        
+        # 初始化播客记录
+        podcasts_db[podcast_id] = {
+            "id": podcast_id,
+            "title": f"{request.type}播客: {request.topic}",
+            "type": request.type,
+            "status": "处理中",
+            "duration": None,
+            "created_at": created_at,
+            "audio_file": None,
+            "script_file": None,
+            "topic": request.topic,
+            "language": request.language,
+            "audience_age": request.audience_age,
+            "description": request.description,
+            "progress": 0
+        }
+        
+        # 添加后台任务
+        background_tasks.add_task(
+            process_podcast_generation,
+            podcast_id,
+            request.topic,
+            request.type,
+            request.language,
+            request.audience_age,
+            request.description
+        )
+        
+        # 记录指标
+        if PROMETHEUS_AVAILABLE:
+            try:
+                metrics.record_function_usage("generate_podcast_api")
+            except Exception as e:
+                print(f"记录指标失败: {e}")
+        
+        return {
+            "podcast_id": podcast_id,
+            "status": "处理中",
+            "message": "播客生成任务已启动，请稍候查看结果"
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"启动播客生成任务失败: {str(e)}")
+
+async def process_podcast_generation(podcast_id: str, topic: str, podcast_type: str, 
+                                    language: str, audience_age: Optional[int], 
+                                    description: Optional[str]):
+    """后台处理播客生成任务"""
+    try:
+        # 更新进度
+        podcasts_db[podcast_id]["progress"] = 10
+        
+        # 根据类型生成播客
+        if podcast_type == "news":
+            # 使用新闻流水线
+            pipeline = PodcastPipeline()
+            result = pipeline.broadcast_pipeline(
+                specific_topic=topic,
+                language=language
+            )
+            
+            # 更新播客记录
+            podcasts_db[podcast_id].update({
+                "status": "已完成",
+                "audio_file": result.get("final_audio"),
+                "script_file": result.get("broadcast_file"),
+                "progress": 100
+            })
+            
+            # 添加音频文件记录
+            if result.get("final_audio"):
+                audio_id = str(uuid.uuid4())
+                file_size = os.path.getsize(result.get("final_audio")) if os.path.exists(result.get("final_audio")) else 0
+                audio_files_db[audio_id] = {
+                    "id": audio_id,
+                    "filename": os.path.basename(result.get("final_audio")),
+                    "size": f"{file_size / (1024*1024):.2f} MB",
+                    "duration": "未知",
+                    "created_at": datetime.now().isoformat(),
+                    "podcast_id": podcast_id,
+                    "podcast_title": podcasts_db[podcast_id]["title"],
+                    "file_path": result.get("final_audio")
+                }
+        else:
+            # 使用专门的Agent生成其他类型播客
+            from backened.agents.jokes_agent import JokesAgent
+            from backened.agents.bedtime_agent import BedtimeAgent
+            from backened.agents.science_agent import ScienceAgent
+            from backened.tts.voice import text_file_to_speech
+            from backened.audio.pcmtomp3 import pcm_to_mp3
+            
+            # 更新进度
+            podcasts_db[podcast_id]["progress"] = 30
+            
+            # 选择合适的Agent
+            if podcast_type == "jokes":
+                agent = JokesAgent(MODEL_NAME)
+                script_path = agent.run(topic, language)
+                voice_name = "Cherry"
+            elif podcast_type == "bedtime":
+                agent = BedtimeAgent(MODEL_NAME)
+                script_path = agent.run(topic, language, audience_age)
+                voice_name = "Cherry"
+            else:  # science
+                agent = ScienceAgent(MODEL_NAME)
+                script_path = agent.run(topic, language)
+                voice_name = "Ethan"
+            
+            # 更新进度
+            podcasts_db[podcast_id]["progress"] = 60
+            
+            # 生成语音
+            pcm_path = text_file_to_speech(script_path, voice_name=voice_name)
+            
+            # 转换为MP3
+            mp3_path = pcm_path.replace(".pcm", ".mp3")
+            try:
+                pcm_to_mp3(pcm_path, mp3_path, sample_rate=24000, bit_depth=16, channels=1, bitrate='192k')
+                final_audio = mp3_path
+            except Exception:
+                final_audio = pcm_path
+            
+            # 更新播客记录
+            podcasts_db[podcast_id].update({
+                "status": "已完成",
+                "audio_file": final_audio,
+                "script_file": script_path,
+                "progress": 100
+            })
+            
+            # 添加音频文件记录
+            audio_id = str(uuid.uuid4())
+            file_size = os.path.getsize(final_audio) if os.path.exists(final_audio) else 0
+            audio_files_db[audio_id] = {
+                "id": audio_id,
+                "filename": os.path.basename(final_audio),
+                "size": f"{file_size / (1024*1024):.2f} MB",
+                "duration": "未知",
+                "created_at": datetime.now().isoformat(),
+                "podcast_id": podcast_id,
+                "podcast_title": podcasts_db[podcast_id]["title"],
+                "file_path": final_audio
+            }
+        
+        # 记录指标
+        if PROMETHEUS_AVAILABLE:
+            try:
+                metrics.record_function_usage(f"generate_{podcast_type}_podcast")
+            except Exception as e:
+                print(f"记录指标失败: {e}")
+                
+    except Exception as e:
+        # 更新错误状态
+        podcasts_db[podcast_id]["status"] = "失败"
+        podcasts_db[podcast_id]["error"] = str(e)
+        print(f"播客生成失败: {e}")
+
+@app.get("/api/podcasts/{podcast_id}/progress")
+async def get_podcast_progress(podcast_id: str):
+    """获取播客生成进度"""
+    if podcast_id not in podcasts_db:
+        raise HTTPException(status_code=404, detail="播客不存在")
+    
+    return {
+        "podcast_id": podcast_id,
+        "status": podcasts_db[podcast_id]["status"],
+        "progress": podcasts_db[podcast_id].get("progress", 0),
+        "error": podcasts_db[podcast_id].get("error")
+    }
+
+@app.get("/api/podcasts", response_model=List[PodcastInfo])
+async def get_podcasts():
+    """获取播客列表"""
+    try:
+        # 转换数据库记录为响应模型
+        podcast_list = []
+        for podcast_id, podcast_data in podcasts_db.items():
+            podcast_list.append(PodcastInfo(**podcast_data))
+        
+        # 按创建时间倒序排列
+        podcast_list.sort(key=lambda x: x.created_at, reverse=True)
+        
+        return podcast_list
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"获取播客列表失败: {str(e)}")
+
+@app.get("/api/podcasts/{podcast_id}")
+async def get_podcast(podcast_id: str):
+    """获取特定播客详情"""
+    if podcast_id not in podcasts_db:
+        raise HTTPException(status_code=404, detail="播客不存在")
+    
+    return podcasts_db[podcast_id]
+
+@app.get("/api/podcasts/{podcast_id}/content")
+async def get_podcast_content(podcast_id: str):
+    """获取播客内容（脚本）"""
+    if podcast_id not in podcasts_db:
+        raise HTTPException(status_code=404, detail="播客不存在")
+    
+    script_file = podcasts_db[podcast_id].get("script_file")
+    if not script_file or not os.path.exists(script_file):
+        raise HTTPException(status_code=404, detail="播客脚本文件不存在")
+    
+    try:
+        with open(script_file, 'r', encoding='utf-8') as f:
+            content = f.read()
+        
+        return {
+            "podcast_id": podcast_id,
+            "title": podcasts_db[podcast_id]["title"],
+            "content": content
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"读取播客内容失败: {str(e)}")
+
+@app.get("/api/podcasts/{podcast_id}/audio")
+async def get_podcast_audio(podcast_id: str):
+    """获取播客音频文件"""
+    if podcast_id not in podcasts_db:
+        raise HTTPException(status_code=404, detail="播客不存在")
+    
+    audio_file = podcasts_db[podcast_id].get("audio_file")
+    if not audio_file or not os.path.exists(audio_file):
+        raise HTTPException(status_code=404, detail="播客音频文件不存在")
+    
+    return FileResponse(
+        path=audio_file,
+        filename=os.path.basename(audio_file),
+        media_type='audio/mpeg'
+    )
+
+@app.delete("/api/podcasts/{podcast_id}")
+async def delete_podcast(podcast_id: str):
+    """删除播客"""
+    if podcast_id not in podcasts_db:
+        raise HTTPException(status_code=404, detail="播客不存在")
+    
+    try:
+        # 删除关联的音频文件记录
+        audio_ids_to_delete = []
+        for audio_id, audio_data in audio_files_db.items():
+            if audio_data["podcast_id"] == podcast_id:
+                audio_ids_to_delete.append(audio_id)
+        
+        for audio_id in audio_ids_to_delete:
+            del audio_files_db[audio_id]
+        
+        # 删除播客记录
+        del podcasts_db[podcast_id]
+        
+        return {"message": "播客删除成功"}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"删除播客失败: {str(e)}")
+
+@app.get("/api/audio-files", response_model=List[AudioFileInfo])
+async def get_audio_files():
+    """获取音频文件列表"""
+    try:
+        # 转换数据库记录为响应模型
+        audio_file_list = []
+        for audio_id, audio_data in audio_files_db.items():
+            audio_file_list.append(AudioFileInfo(**audio_data))
+        
+        # 按创建时间倒序排列
+        audio_file_list.sort(key=lambda x: x.created_at, reverse=True)
+        
+        return audio_file_list
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"获取音频文件列表失败: {str(e)}")
+
+@app.get("/api/audio-files/{audio_id}")
+async def get_audio_file(audio_id: str):
+    """下载音频文件"""
+    if audio_id not in audio_files_db:
+        raise HTTPException(status_code=404, detail="音频文件不存在")
+    
+    file_path = audio_files_db[audio_id].get("file_path")
+    if not file_path or not os.path.exists(file_path):
+        raise HTTPException(status_code=404, detail="音频文件不存在")
+    
+    return FileResponse(
+        path=file_path,
+        filename=audio_files_db[audio_id]["filename"],
+        media_type='audio/mpeg'
+    )
+
+@app.post("/api/podcasts/{podcast_id}/upload")
+async def upload_podcast(podcast_id: str, title: str = Form(...)):
+    """上传播客到平台"""
+    if podcast_id not in podcasts_db:
+        raise HTTPException(status_code=404, detail="播客不存在")
+    
+    try:
+        result = upload_episode_to_buzzsprout(title)
+        
+        # 更新播客状态
+        podcasts_db[podcast_id]["uploaded"] = True
+        podcasts_db[podcast_id]["upload_result"] = result
+        
+        return {
+            "message": "播客上传成功",
+            "result": result
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"上传播客失败: {str(e)}")
+
+@app.get("/api/hot-topics")
+async def get_hot_topics(num: int = 10):
+    """获取热点话题"""
+    try:
+        topics = get_hot_topic(num)
+        return {
+            "topics": topics,
+            "count": len(topics)
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"获取热点话题失败: {str(e)}")
+
+# 启动服务器
+if __name__ == "__main__":
+    # 启动Prometheus指标服务器
+    if PROMETHEUS_AVAILABLE:
+        try:
+            print("[Metrics] 正在启动Prometheus指标服务器...")
+            metrics.start_server(port=8000)
+            print("[Metrics] ✅ Prometheus指标服务器已启动在端口8000")
+        except Exception as e:
+            print(f"[Metrics] ⚠️ 启动指标服务器失败: {e}")
+    
+    # 启动FastAPI服务器
+    uvicorn.run(
+        "api:app",
+        host="0.0.0.0",
+        port=5000,
+        reload=True,
+        log_level="info"
+    )

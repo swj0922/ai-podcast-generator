@@ -7,7 +7,7 @@ Prometheus指标服务器启动脚本
 
 import time
 import threading
-from prometheus_metrics import metrics, add_test_data
+from backened.monitoring.prometheus import metrics, add_test_data
 
 def main():
     """启动Prometheus指标服务器"""
