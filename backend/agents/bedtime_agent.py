@@ -1,4 +1,4 @@
-from backened.agents.base import PodcastAgent
+from backend.agents.base import PodcastAgent
 
 class BedtimeAgent(PodcastAgent):
     def run(self, topic: str, language: str, audience_age: int | None = None):

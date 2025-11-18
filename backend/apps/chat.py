@@ -6,18 +6,18 @@ import time
 import threading
 
 # 允许模型调用的函数
-from backened.core.hot_topic import get_hot_topic
-from backened.apps.pipeline import PodcastPipeline
-from backened.integrations.upload import upload_episode_to_buzzsprout
+from backend.core.hot_topic import get_hot_topic
+from backend.apps.pipeline import PodcastPipeline
+from backend.integrations.upload import upload_episode_to_buzzsprout
 
 # 使用mysql记录模型生成信息
-from backened.db.model_usage_tracker import ModelUsageTracker
+from backend.db.model_usage_tracker import ModelUsageTracker
 
 # 导入模型管理器
-from backened.db.model_manager import model_manager
+from backend.db.model_manager import model_manager
 
 # 导入Prometheus指标监控
-from backened.monitoring.prometheus import metrics, monitor_model_call, monitor_function_usage
+from backend.monitoring.prometheus import metrics, monitor_model_call, monitor_function_usage
 
 # 定义获取热点的函数信息
 get_hot_topic_declaration = {
@@ -313,11 +313,11 @@ def process_user_input(user_input):
                     return f"已生成新闻播客：{result}"
 
                 else:
-                    from backened.agents.jokes_agent import JokesAgent
-                    from backened.agents.bedtime_agent import BedtimeAgent
-                    from backened.agents.science_agent import ScienceAgent
-                    from backened.tts.voice import text_file_to_speech
-                    from backened.audio.pcmtomp3 import pcm_to_mp3
+                    from backend.agents.jokes_agent import JokesAgent
+                    from backend.agents.bedtime_agent import BedtimeAgent
+                    from backend.agents.science_agent import ScienceAgent
+                    from backend.tts.voice import text_file_to_speech
+                    from backend.audio.pcmtomp3 import pcm_to_mp3
                     import os
 
                     if chosen_type == "jokes":

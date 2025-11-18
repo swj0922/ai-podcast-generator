@@ -1,6 +1,6 @@
 import os
 import time
-from backened.db.model_manager import model_manager
+from backend.db.model_manager import model_manager
 
 class PodcastAgent:
     def __init__(self, model_name: str):

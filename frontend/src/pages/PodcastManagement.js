@@ -9,30 +9,21 @@ import {
   Modal, 
   Form, 
   message, 
-  Upload,
   Tag,
   Progress,
-  Row,
-  Col,
   Tabs,
   List,
   Avatar,
   Typography,
-  Divider,
   Spin
 } from 'antd';
 import { 
-  AudioOutlined, 
   PlusOutlined, 
   PlayCircleOutlined,
-  PauseCircleOutlined,
   DeleteOutlined,
   DownloadOutlined,
-  UploadOutlined,
   EditOutlined,
   EyeOutlined,
-  SoundOutlined,
-  FileTextOutlined,
   RobotOutlined
 } from '@ant-design/icons';
 import axios from 'axios';
@@ -40,13 +31,11 @@ import axios from 'axios';
 const { Option } = Select;
 const { TextArea } = Input;
 const { TabPane } = Tabs;
-const { Title, Paragraph, Text } = Typography;
 
 const PodcastManagement = () => {
   const [loading, setLoading] = useState(false);
   const [podcasts, setPodcasts] = useState([]);
   const [audioFiles, setAudioFiles] = useState([]);
-  const [selectedPodcast, setSelectedPodcast] = useState(null);
   const [modalVisible, setModalVisible] = useState(false);
   const [uploadModalVisible, setUploadModalVisible] = useState(false);
   const [previewModalVisible, setPreviewModalVisible] = useState(false);
@@ -59,6 +48,18 @@ const PodcastManagement = () => {
   const [chatMessages, setChatMessages] = useState([]);
   const [chatInput, setChatInput] = useState('');
   const [chatLoading, setChatLoading] = useState(false);
+
+  // 删除音频文件
+  const deleteAudioFile = async (id) => {
+    try {
+      await axios.delete(`/api/audio/${id}`);
+      message.success('音频文件已删除');
+      setAudioFiles(prev => prev.filter(item => item.id !== id));
+    } catch (error) {
+      console.error('删除音频文件失败:', error);
+      message.error('删除音频文件失败');
+    }
+  };
 
   // 获取播客列表
   const fetchPodcasts = async () => {
@@ -79,7 +80,7 @@ const PodcastManagement = () => {
     setLoading(true);
     try {
       // 这里应该调用实际的API
-      // const response = await axios.get('/api/audio-files');
+      // await axios.get('/api/audio-files');
       
       // 模拟数据
       setTimeout(() => {
@@ -119,7 +120,7 @@ const PodcastManagement = () => {
     setLoading(true);
     try {
       // 这里应该调用实际的API
-      // const response = await axios.post('/api/podcasts', values);
+      // await axios.post('/api/podcasts', values);
       
       // 模拟创建
       setTimeout(() => {
@@ -155,7 +156,7 @@ const PodcastManagement = () => {
     setGenerationProgress(0);
     
     try {
-      const response = await axios.post('/api/podcasts/generate', values);
+      await axios.post('/api/podcasts/generate', values);
       message.success('播客生成任务已提交，请稍后查看');
       setGenerating(false);
       setUploadModalVisible(false);
@@ -184,7 +185,7 @@ const PodcastManagement = () => {
     setChatLoading(true);
     
     try {
-      const response = await axios.post('/api/chat', { 
+      const chatResponse = await axios.post('/api/chat', { 
         message: currentInput,
         type: 'general'
       });
@@ -192,8 +193,8 @@ const PodcastManagement = () => {
       const aiReply = {
         key: Date.now() + 1,
         type: 'ai',
-        content: response.data.response,
-        timestamp: new Date(response.data.timestamp).toLocaleTimeString(),
+        content: chatResponse.data.response,
+        timestamp: new Date(chatResponse.data.timestamp).toLocaleTimeString(),
       };
       
       setChatMessages(prev => [...prev, aiReply]);
@@ -219,7 +220,7 @@ const PodcastManagement = () => {
     setLoading(true);
     try {
       // 这里应该调用实际的API
-      // const response = await axios.get(`/api/podcasts/${id}/content`);
+      // await axios.get(`/api/podcasts/${id}/content`);
       
       // 模拟内容
       setTimeout(() => {
@@ -399,7 +400,7 @@ AI技术的发展前景广阔，但也需要我们审慎对待其潜在风险。
   useEffect(() => {
     fetchPodcasts();
     fetchAudioFiles();
-  }, []);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div>
@@ -660,15 +661,3 @@ AI技术的发展前景广阔，但也需要我们审慎对待其潜在风险。
 };
 
 export default PodcastManagement;
-
-// 删除音频文件
-const deleteAudioFile = async (id) => {
-  try {
-    await axios.delete(`/api/audio/${id}`);
-    message.success('音频文件已删除');
-    setAudioFiles(prev => prev.filter(item => item.id !== id));
-  } catch (error) {
-    console.error('删除音频文件失败:', error);
-    message.error('删除音频文件失败');
-  }
-};

@@ -14,7 +14,7 @@ load_dotenv()
 
 # 导入Prometheus监控模块
 try:
-    from backened.monitoring.prometheus import monitor_model_call, metrics
+    from backend.monitoring.prometheus import monitor_model_call, metrics
     PROMETHEUS_AVAILABLE = True
 except ImportError:
     print("警告：未找到prometheus_metrics模块，监控功能将不可用")

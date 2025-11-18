@@ -27,17 +27,17 @@ if project_root not in sys.path:
     sys.path.insert(0, project_root)
 
 # 导入项目模块
-from backened.apps.chat import process_user_input, chat_memory
-from backened.apps.pipeline import PodcastPipeline
-from backened.core.hot_topic import get_hot_topic
-from backened.integrations.upload import upload_episode_to_buzzsprout
+from backend.apps.chat import process_user_input, chat_memory
+from backend.apps.pipeline import PodcastPipeline
+from backend.core.hot_topic import get_hot_topic
+from backend.integrations.upload import upload_episode_to_buzzsprout
 
 # 导入模型管理器
-from backened.db.model_manager import model_manager
+from backend.db.model_manager import model_manager
 
 # 导入Prometheus指标监控
 try:
-    from backened.monitoring.prometheus import metrics, monitor_model_call, monitor_function_usage
+    from backend.monitoring.prometheus import metrics, monitor_model_call, monitor_function_usage
     PROMETHEUS_AVAILABLE = True
 except ImportError:
     print("警告：未找到prometheus_metrics模块，监控功能将不可用")
@@ -337,11 +337,11 @@ async def process_podcast_generation(podcast_id: str, topic: str, podcast_type: 
                 }
         else:
             # 使用专门的Agent生成其他类型播客
-            from backened.agents.jokes_agent import JokesAgent
-            from backened.agents.bedtime_agent import BedtimeAgent
-            from backened.agents.science_agent import ScienceAgent
-            from backened.tts.voice import text_file_to_speech
-            from backened.audio.pcmtomp3 import pcm_to_mp3
+            from backend.agents.jokes_agent import JokesAgent
+            from backend.agents.bedtime_agent import BedtimeAgent
+            from backend.agents.science_agent import ScienceAgent
+            from backend.tts.voice import text_file_to_speech
+            from backend.audio.pcmtomp3 import pcm_to_mp3
             
             # 更新进度
             podcasts_db[podcast_id]["progress"] = 30

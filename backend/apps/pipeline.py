@@ -13,15 +13,15 @@ from typing import Optional, List, Dict, Any
 from dotenv import load_dotenv
 
 # 导入各个模块的核心类
-from backened.core.search import NewsDeepSearch
-from backened.core.gen_text import ArticleGenerator
-from backened.core.broadcast import BroadcastGenerator
-from backened.tts.voice import process_broadcast_to_speech
-from backened.audio.pcmtomp3 import pcm_to_mp3
+from backend.core.search import NewsDeepSearch
+from backend.core.gen_text import ArticleGenerator
+from backend.core.broadcast import BroadcastGenerator
+from backend.tts.voice import process_broadcast_to_speech
+from backend.audio.pcmtomp3 import pcm_to_mp3
 
 # 导入Prometheus监控模块
 try:
-    from backened.monitoring.prometheus import monitor_pipeline_step, monitor_function_usage, metrics
+    from backend.monitoring.prometheus import monitor_pipeline_step, monitor_function_usage, metrics
     PROMETHEUS_AVAILABLE = True
 except ImportError:
     print("警告：未找到prometheus_metrics模块，监控功能将不可用")

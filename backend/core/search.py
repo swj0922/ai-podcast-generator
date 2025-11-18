@@ -7,7 +7,7 @@ import os
 from dotenv import load_dotenv
 
 # 导入模型管理器
-from backened.db.model_manager import model_manager
+from backend.db.model_manager import model_manager
 
 class NewsDeepSearch:
     def __init__(self, tavily_api_key: str, model_name="gemini-2.5-flash"):

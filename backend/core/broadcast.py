@@ -1,6 +1,6 @@
 import os
 import sys
-from backened.db.model_manager import model_manager
+from backend.db.model_manager import model_manager
 from dotenv import load_dotenv
 
 broadcast_prompt = """你是一位专业的播客内容制作人，擅长将新闻事件改写为生动有趣的播客对话内容。

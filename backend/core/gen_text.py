@@ -1,6 +1,6 @@
 import os
 import sys
-from backened.db.model_manager import model_manager
+from backend.db.model_manager import model_manager
 from dotenv import load_dotenv
 
 class ArticleGenerator:
