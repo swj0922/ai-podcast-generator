@@ -17,7 +17,7 @@ from backend.core.search import NewsDeepSearch
 from backend.core.gen_text import ArticleGenerator
 from backend.core.broadcast import BroadcastGenerator
 from backend.tts.voice import process_broadcast_to_speech
-from backend.audio.pcmtomp3 import pcm_to_mp3
+from backend.audio.pcmtomp3 import pcm_to_wav
 
 # 导入Prometheus监控模块
 try:
@@ -205,8 +205,7 @@ class PodcastPipeline:
         print("="*50)
         
         try:
-            '''
-            # 生成WAV文件路径
+            # 生成wav文件路径
             wav_file = pcm_file.replace('.pcm', '.wav')
             
             # 转换音频格式
@@ -220,21 +219,6 @@ class PodcastPipeline:
             
             print(f"音频转换完成：{wav_file}")
             return wav_file
-            '''
-            # 生成mp3文件路径
-            mp3_file = pcm_file.replace('.pcm', '.mp3')
-            
-            # 转换音频格式
-            pcm_to_mp3(
-                pcm_file=pcm_file,
-                mp3_file=mp3_file,
-                sample_rate=24000,
-                bit_depth=16,
-                channels=1
-            )
-            
-            print(f"音频转换完成：{mp3_file}")
-            return mp3_file
             
         except Exception as e:
             print(f"音频转换失败: {e}")

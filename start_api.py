@@ -53,7 +53,7 @@ def main():
     print(f"✅ 工作目录：{project_root}")
     
     # 启动API服务器
-    api_module = "backened.apps.api"
+    api_module = "backend.apps.api"
     print(f"🚀 启动API服务器：{api_module}")
     print("-"*60)
     print("API文档地址：http://localhost:5000/docs")

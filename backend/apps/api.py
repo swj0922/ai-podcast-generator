@@ -341,7 +341,7 @@ async def process_podcast_generation(podcast_id: str, topic: str, podcast_type: 
             from backend.agents.bedtime_agent import BedtimeAgent
             from backend.agents.science_agent import ScienceAgent
             from backend.tts.voice import text_file_to_speech
-            from backend.audio.pcmtomp3 import pcm_to_mp3
+            from backend.audio.pcmtomp3 import pcm_to_wav
             
             # 更新进度
             podcasts_db[podcast_id]["progress"] = 30
@@ -366,11 +366,11 @@ async def process_podcast_generation(podcast_id: str, topic: str, podcast_type: 
             # 生成语音
             pcm_path = text_file_to_speech(script_path, voice_name=voice_name)
             
-            # 转换为MP3
-            mp3_path = pcm_path.replace(".pcm", ".mp3")
+            # 转换为WAV
+            wav_path = pcm_path.replace(".pcm", ".wav")
             try:
-                pcm_to_mp3(pcm_path, mp3_path, sample_rate=24000, bit_depth=16, channels=1, bitrate='192k')
-                final_audio = mp3_path
+                pcm_to_wav(pcm_path, wav_path, sample_rate=24000, bit_depth=16, channels=1)
+                final_audio = wav_path
             except Exception:
                 final_audio = pcm_path
             

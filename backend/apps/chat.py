@@ -36,24 +36,22 @@ get_hot_topic_declaration = {
 }
 
 # 定义生成播客的函数信息
-gen_broadcast_declaration = {
-    "name": "gen_broadcast",
-    "description": "根据指定话题生成播客",
+generate_podcast_declaration = {
+    "name": "generate_podcast",
+    "description": "根据用户需求生成对应类型的播客",
     "parameters": {
         "type": "object",
         "properties": {
-            "specific_topic": {
+            "type": {
                 "type": "string",
-                "description": "要生成播客的话题",
+                "enum": ["news", "jokes", "bedtime", "science"],
+                "description": "播客类型，可选值：news（新闻）、jokes（笑话）、bedtime（睡前故事）、science（科普）",
             },
-            "language": {
-                "type": "string",
-                "enum": ["english", "chinese"],
-                "description": "播客具体内容所使用的语言，可供选择的语言有：english和chinese",
-            }
+            "topic": {"type": "string", "description": "播客主题"},
+            "language": {"type": "string", "enum": ["english", "chinese"], "description": "播客语言"}
         },
-        "required": ["specific_topic", "language"],
-    },
+        "required": ["type", "language"]
+    }
 }
 
 upload_voice_declaration = {
@@ -80,28 +78,8 @@ MODEL_NAME = os.getenv("MODEL_NAME", "gemini-2.5-flash")  # 若没有设置模�
 # 获取模型实例
 model = model_manager.get_model(MODEL_NAME)
 
-# 新增：统一的播客生成工具声明（内部先分类再路由）
-generate_podcast_declaration = {
-    "name": "generate_podcast",
-    "description": "根据用户意图生成播客：news|jokes|bedtime|science，内部先分类再路由",
-    "parameters": {
-        "type": "object",
-        "properties": {
-            "type": {
-                "type": "string",
-                "enum": ["news", "jokes", "bedtime", "science"],
-                "description": "期望类型，工具会先用模型判别最终类型"
-            },
-            "topic": {"type": "string", "description": "主题或关键词"},
-            "language": {"type": "string", "enum": ["english", "chinese"], "description": "语言"},
-            "audience_age": {"type": "integer", "description": "适龄（仅睡前故事可用）"}
-        },
-        "required": ["language"]
-    }
-}
-
 # 定义工具列表
-tools = [get_hot_topic_declaration, gen_broadcast_declaration, upload_voice_declaration, generate_podcast_declaration]
+tools = [get_hot_topic_declaration, upload_voice_declaration, generate_podcast_declaration]
 
 # 定义对话历史类，用于维护记忆功能
 class ChatMemory:
@@ -238,31 +216,6 @@ def process_user_input(user_input):
             # 将函数执行结果添加到对话历史
             chat_memory.add_message("assistant", f"获取到热点话题：{result}")
             return f"获取到热点话题：{result}"
-            
-        elif func_name == "gen_broadcast":
-            # 记录功能使用情况
-            metrics.record_function_usage("gen_broadcast")
-            
-            specific_topic = func_args.get("specific_topic")
-            language = func_args.get("language")
-            
-            # 记录函数执行开始时间
-            func_start_time = time.time()
-            
-            pipeline = PodcastPipeline()
-            result = pipeline.broadcast_pipeline(
-                specific_topic=specific_topic, 
-                language=language
-            )
-            
-            # 记录函数执行时间
-            func_duration = time.time() - func_start_time
-            metrics.record_pipeline_duration(language, func_duration)
-            
-            print(f"Function execution result: {result}")
-            # 将函数执行结果添加到对话历史
-            chat_memory.add_message("assistant", f"已生成播客：{result}")
-            return f"已生成播客：{result}"
 
         elif func_name == "upload_voice":
             # 记录功能使用情况
@@ -288,19 +241,9 @@ def process_user_input(user_input):
 
             topic = func_args.get("topic")
             language = func_args.get("language", "chinese")
-            audience_age = func_args.get("audience_age")
+            chosen_type = func_args.get("type")
 
             try:
-                classify_prompt = (
-                    f"请根据用户需求在如下类型中选择一个并仅输出该单词: news|jokes|bedtime|science。\n"
-                    f"用户输入: {chat_memory.get_last_exchange()[-1]['text']}\n"
-                    f"仅输出: news 或 jokes 或 bedtime 或 science"
-                )
-                type_result = model.generate_content(classify_prompt, temperature=0)
-                chosen_type = type_result.strip().lower()
-                if chosen_type not in {"news","jokes","bedtime","science"}:
-                    chosen_type = "news"
-
                 if chosen_type == "news":
                     pipeline = PodcastPipeline()
                     result = pipeline.broadcast_pipeline(
@@ -317,8 +260,7 @@ def process_user_input(user_input):
                     from backend.agents.bedtime_agent import BedtimeAgent
                     from backend.agents.science_agent import ScienceAgent
                     from backend.tts.voice import text_file_to_speech
-                    from backend.audio.pcmtomp3 import pcm_to_mp3
-                    import os
+                    from backend.audio.pcmtomp3 import pcm_to_wav
 
                     if chosen_type == "jokes":
                         agent = JokesAgent(MODEL_NAME)
@@ -326,7 +268,7 @@ def process_user_input(user_input):
                         voice_name = "Cherry"
                     elif chosen_type == "bedtime":
                         agent = BedtimeAgent(MODEL_NAME)
-                        script_path = agent.run(topic, language, audience_age)
+                        script_path = agent.run(topic, language)
                         voice_name = "Cherry"
                     else:
                         agent = ScienceAgent(MODEL_NAME)
@@ -334,12 +276,15 @@ def process_user_input(user_input):
                         voice_name = "Ethan"
 
                     pcm_path = text_file_to_speech(script_path, voice_name=voice_name)
-                    mp3_path = pcm_path.replace(".pcm", ".mp3")
+                    wav_path = pcm_path.replace(".pcm", ".wav")
                     try:
-                        pcm_to_mp3(pcm_path, mp3_path, sample_rate=24000, bit_depth=16, channels=1, bitrate='192k')
-                        final_audio = mp3_path
+                        print("正在将音频保存为wav格式")
+                        pcm_to_wav(pcm_path, wav_path, sample_rate=24000, bit_depth=16, channels=1)
+                        final_audio = wav_path
                     except Exception:
+                        print("正在将音频保存为pcm格式")
                         final_audio = pcm_path
+
 
                     func_duration = time.time() - func_start_time
                     metrics.record_pipeline_duration(language, func_duration)
