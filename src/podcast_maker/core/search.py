@@ -7,7 +7,7 @@ import os
 from dotenv import load_dotenv
 
 # 导入模型管理器
-from model_manager import model_manager
+from podcast_maker.db.model_manager import model_manager
 
 class NewsDeepSearch:
     def __init__(self, tavily_api_key: str, model_name="gemini-2.5-flash"):
@@ -100,10 +100,14 @@ class NewsDeepSearch:
         # 并行总结所有结果
         print("正在总结搜索结果...")
         processed_results = []
-        
+        # 创建一个线程池执行器，最多同时运行5个工作线程
         with concurrent.futures.ThreadPoolExecutor(max_workers=5) as executor:
+            # 对 all_results 中的每个搜索结果，提交一个任务到线程池
+            # 任务是调用 self.process_search_result 方法，传入搜索结果和用户问题
+            # 字典的键是Future对象（代表异步任务），值是对应的原始搜索结果
             summary_futures = {executor.submit(self.process_search_result, result, user_question): result for result in all_results}
-            
+            # 遍历已完成的Future对象
+            # as_completed 会按照任务完成的顺序（而非提交顺序）返回Future对象
             for future in concurrent.futures.as_completed(summary_futures):
                 try:
                     processed_result = future.result()
@@ -130,7 +134,9 @@ class NewsDeepSearch:
             for result in search_results['results']:
                 if result['summary']:
                     f.write(f"结果 {i}:\n")
-                    f.write(f"{result['summary'].replace('\n', '')}\n\n")
+                    # 先处理换行符，再写入f-string
+                    summary_text = result['summary'].replace('\n', '')
+                    f.write(f"{summary_text}\n\n")
                     i+=1
 
         return filename

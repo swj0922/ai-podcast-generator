@@ -1,6 +1,6 @@
 import os
 import sys
-from model_manager import model_manager
+from podcast_maker.db.model_manager import model_manager
 from dotenv import load_dotenv
 
 class ArticleGenerator:

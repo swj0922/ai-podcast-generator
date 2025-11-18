@@ -9,3 +9,4 @@ streamlit
 mysql-connector-python
 pandas
 plotly
+prometheus_client

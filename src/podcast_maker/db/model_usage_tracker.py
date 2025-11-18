@@ -124,9 +124,6 @@ class ModelUsageTracker:
             ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             """
             
-            # 将函数调用信息转换为JSON字符串
-            #function_call_json = json.dumps(function_call) if function_call else None
-            
             cursor.execute(insert_query, (
                 model_name,
                 start_time,

@@ -2,12 +2,21 @@ import requests
 import time
 import os
 
+# 导入Prometheus监控模块
+try:
+    from prometheus_metrics import monitor_function_usage, metrics
+    PROMETHEUS_AVAILABLE = True
+except ImportError:
+    print("警告：未找到prometheus_metrics模块，监控功能将不可用")
+    PROMETHEUS_AVAILABLE = False
+
 # 配置信息（需在Buzzsprout平台获取API密钥）
 API_KEY = "9c0914471d0a2b48cd293548e39a33b0"
 PODCAST_ID = "2537273"
 BASE_URL = f"https://www.buzzsprout.com/api/{PODCAST_ID}"
 
 # 上传音频文件的函数
+@monitor_function_usage('upload_episode') if PROMETHEUS_AVAILABLE else lambda func: func
 def upload_episode_to_buzzsprout(title, audio_file_path='podcast_output/audio_output/merged_broadcast.mp3'):
     url = f"{BASE_URL}/episodes.json"
 
@@ -23,7 +32,9 @@ def upload_episode_to_buzzsprout(title, audio_file_path='podcast_output/audio_ou
     
     # 添加正确的请求头，包括Token认证
     headers = {
+        # 模拟浏览器访问
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36",
+        # 指定期望接收JSON格式的响应
         "Accept": "application/json",
         "Authorization": f"Token token={API_KEY}"
     }
@@ -56,6 +67,13 @@ def upload_episode_to_buzzsprout(title, audio_file_path='podcast_output/audio_ou
     
     print(f"响应状态码: {response.status_code}")
     print(f"响应内容: {response.text}")
+    
+    # 记录上传结果指标
+    if PROMETHEUS_AVAILABLE:
+        if response.status_code == 201:
+            metrics.record_upload_result(True, file_size)
+        else:
+            metrics.record_upload_result(False, file_size)
     
     if response.status_code == 201:
         print("音频上传成功，将自动同步到Spotify等平台")

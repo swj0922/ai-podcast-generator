@@ -1,0 +1,24 @@
+{
+  "dashboard": {
+    "id": null,
+    "title": "播客系统监控仪表盘",
+    "tags": ["podcast", "monitoring"],
+    "timezone": "browser",
+    "panels": [
+      {
+        "id": 1,
+        "title": "模型请求计数",
+        "type": "stat",
+        "targets": [
+          {
+            "expr": "sum(rate(model_requests_total[5m])) by (model_name)",
+            "legendFormat": "{{model_name}}"
+          }
+        ],
+        "gridPos": {"h": 8, "w": 12, "x": 0, "y": 0}
+      }
+    ],
+    "time": {"from": "now-1h", "to": "now"},
+    "refresh": "5s"
+  }
+}

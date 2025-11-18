@@ -72,18 +72,19 @@ def init_dashscope_api_key():
 
 class MyCallback(QwenTtsRealtimeCallback):
     def __init__(self, output_filename='result_24k.pcm'):
+        # 初始化一个线程事件 complete_event ，用于同步等待语音合成完成
         self.complete_event = threading.Event()
         self.output_filename = output_filename
         self.file = open(output_filename, 'wb')
 
-
+    # 当WebSocket连接建立时调用
     def on_open(self) -> None:
         print('connection opened, init player')
-
+    # 当WebSocket连接关闭时调用
     def on_close(self, close_status_code, close_msg) -> None:
         self.file.close()
-        print('connection closed with code: {}, msg: {}, destroy player'.format(close_status_code, close_msg))
-
+        print('connection closed')
+    # 处理各种TTS事件消息
     def on_event(self, message: str) -> None:
         try:
             global qwen_tts_realtime
@@ -102,12 +103,14 @@ class MyCallback(QwenTtsRealtimeCallback):
                     print('response done')
             if 'session.finished' == type:
                 print('session finished')
+                # 结束线程阻塞，允许主程序继续执行
                 self.complete_event.set()
         except Exception as e:
             print('[Error] {}'.format(e))
             return
 
     def wait_for_finished(self):
+        # 阻塞等待直到 complete_event 被 set，即 self.complete_event.set()
         self.complete_event.wait()
 
 
@@ -160,7 +163,9 @@ def text_to_speech(text, voice_name, output_filename):
         print(f'Converting text to speech with voice {voice_name}: {text[:50]}...')
         
         qwen_tts_realtime.append_text(text)
+        # finish input text stream, server will synthesis all text in buffer and close the connection
         qwen_tts_realtime.finish()
+        print('文本上传完毕，等待语音合成')
         callback.wait_for_finished()
         
         print(f'Audio saved to: {output_filename}')
@@ -245,7 +250,7 @@ if __name__ == '__main__':
     os.makedirs('logs', exist_ok=True)
     
     # 查找播客文本文件
-    broadcast_files = ['broadcast_text.txt', 'broadcast_txet.txt']  # 兼容拼写错误
+    broadcast_files = ['broadcast_text.txt', 'broadcast_script.txt']  
     broadcast_file_path = None
     
     for file_name in broadcast_files:
