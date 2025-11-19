@@ -276,6 +276,11 @@ def process_user_input(user_input):
                         voice_name = "Ethan"
 
                     pcm_path = text_file_to_speech(script_path, voice_name=voice_name)
+                    
+                    # 确保音频文件路径为绝对路径
+                    if not os.path.isabs(pcm_path):
+                        pcm_path = os.path.abspath(pcm_path)
+                    
                     wav_path = pcm_path.replace(".pcm", ".wav")
                     try:
                         print("正在将音频保存为wav格式")
@@ -285,6 +290,9 @@ def process_user_input(user_input):
                         print("正在将音频保存为pcm格式")
                         final_audio = pcm_path
 
+                    # 确保脚本路径为绝对路径
+                    if not os.path.isabs(script_path):
+                        script_path = os.path.abspath(script_path)
 
                     func_duration = time.time() - func_start_time
                     metrics.record_pipeline_duration(language, func_duration)
@@ -295,7 +303,7 @@ def process_user_input(user_input):
                         "audio": final_audio
                     }
                     chat_memory.add_message("assistant", f"已生成播客：{result}")
-                    return f"已生成播客：{result}"
+                    return result
 
             except Exception as e:
                 chat_memory.add_message("assistant", f"生成失败: {e}")

@@ -21,7 +21,9 @@ import {
   UserOutlined,
   AudioOutlined,
   FileTextOutlined,
-  HistoryOutlined
+  HistoryOutlined,
+  DownloadOutlined,
+  PlayCircleOutlined
 } from '@ant-design/icons';
 import axios from 'axios';
 
@@ -57,6 +59,35 @@ const ChatInterface = () => {
     }
   };
 
+  // 下载音频文件
+  const downloadAudio = async (audioPath) => {
+    try {
+      // 从音频路径中提取文件名
+      const filename = audioPath.split('\\').pop().split('/').pop();
+      
+      // 创建下载链接
+      const response = await axios.get(`/api/download-audio`, {
+        params: { path: audioPath },
+        responseType: 'blob'
+      });
+      
+      // 创建下载链接
+      const url = window.URL.createObjectURL(new Blob([response.data]));
+      const link = document.createElement('a');
+      link.href = url;
+      link.setAttribute('download', filename);
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      window.URL.revokeObjectURL(url);
+      
+      message.success('音频文件下载成功');
+    } catch (error) {
+      console.error('下载音频失败:', error);
+      message.error('下载音频失败');
+    }
+  };
+
   // 发送消息
   const sendMessage = async () => {
     if (!inputValue.trim()) return;
@@ -79,11 +110,20 @@ const ChatInterface = () => {
         type: chatType 
       });
       
+      // 检查响应是否包含音频信息
+      let audioInfo = null;
+      let responseText = response.data.response;
+      
+      if (response.data.audioInfo) {
+        audioInfo = response.data.audioInfo;
+      }
+      
       const aiReply = {
         key: Date.now() + 1,
         type: 'ai',
-        content: response.data.response,
+        content: responseText,
         timestamp: new Date(response.data.timestamp).toLocaleTimeString(),
+        audioInfo: audioInfo
       };
       
       setMessages(prev => [...prev, aiReply]);
@@ -152,6 +192,8 @@ const ChatInterface = () => {
       message.error('保存聊天会话失败');
     }
   };
+
+
 
   // 初始化
   useEffect(() => {
@@ -255,6 +297,43 @@ const ChatInterface = () => {
                           color: item.type === 'user' ? 'white' : 'black',
                         }}>
                           <div style={{ whiteSpace: 'pre-wrap' }}>{item.content}</div>
+                          
+                          {/* 如果有音频信息，显示音频播放器和下载按钮 */}
+                          {item.audioInfo && item.audioInfo.audio && (
+                            <div style={{ marginTop: '10px', padding: '10px', backgroundColor: 'rgba(0,0,0,0.05)', borderRadius: '8px' }}>
+                              <div style={{ marginBottom: '8px', fontSize: '14px', fontWeight: 'bold' }}>
+                                <AudioOutlined /> 已生成播客音频
+                              </div>
+                              <audio 
+                                controls 
+                                style={{ width: '100%', marginBottom: '8px' }}
+                                src={`/api/stream-audio?path=${encodeURIComponent(item.audioInfo.audio)}`}
+                              >
+                                您的浏览器不支持音频播放
+                              </audio>
+                              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                                <Button 
+                                  type="primary" 
+                                  size="small" 
+                                  icon={<DownloadOutlined />}
+                                  onClick={() => downloadAudio(item.audioInfo.audio)}
+                                >
+                                  下载音频
+                                </Button>
+                                <Button 
+                                  size="small" 
+                                  icon={<FileTextOutlined />}
+                                  onClick={() => {
+                                    // 创建一个新窗口查看脚本内容
+                                    window.open(`/api/view-script?path=${encodeURIComponent(item.audioInfo.script)}`, '_blank');
+                                  }}
+                                >
+                                  查看脚本
+                                </Button>
+                              </div>
+                            </div>
+                          )}
+                          
                           <div style={{ fontSize: '12px', marginTop: '5px', opacity: 0.7 }}>
                             {item.timestamp}
                           </div>

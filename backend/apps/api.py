@@ -17,7 +17,8 @@ from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, BackgroundTasks, UploadFile, File, Form
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, HTMLResponse
+import hashlib
 from pydantic import BaseModel, Field
 import uvicorn
 
@@ -136,7 +137,7 @@ async def chat(request: ChatRequest):
         start_time = datetime.now()
         
         # 处理用户输入
-        response_text = process_user_input(request.message)
+        response = process_user_input(request.message)
         
         # 记录结束时间
         end_time = datetime.now()
@@ -149,6 +150,14 @@ async def chat(request: ChatRequest):
                 metrics.record_api_request("chat", duration, True)
             except Exception as e:
                 print(f"记录指标失败: {e}")
+        
+        # 检查响应是否包含音频信息
+        if isinstance(response, dict) and "audio" in response and "script" in response:
+            # 如果是音频生成结果，返回包含音频信息的响应
+            response_text = f"已成功生成播客音频: {response.get('title', '未命名播客')}"
+        else:
+            # 普通文本响应
+            response_text = response
         
         # 返回响应
         return ChatResponse(
@@ -478,10 +487,16 @@ async def get_podcast_audio(podcast_id: str):
     if not audio_file or not os.path.exists(audio_file):
         raise HTTPException(status_code=404, detail="播客音频文件不存在")
     
+    if audio_file.endswith('.wav'):
+        media_type = 'audio/wav'
+    elif audio_file.endswith('.pcm'):
+        media_type = 'audio/pcm'
+    else:
+        media_type = 'audio/mpeg'
     return FileResponse(
         path=audio_file,
         filename=os.path.basename(audio_file),
-        media_type='audio/mpeg'
+        media_type=media_type
     )
 
 @app.delete("/api/podcasts/{podcast_id}")
@@ -507,18 +522,51 @@ async def delete_podcast(podcast_id: str):
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"删除播客失败: {str(e)}")
 
+def ensure_scanned_audio_files():
+    try:
+        output_dir = os.path.join("data", "output", "audio")
+        if not os.path.exists(output_dir):
+            return
+        for fname in os.listdir(output_dir):
+            if not (fname.lower().endswith('.wav') or fname.lower().endswith('.pcm')):
+                continue
+            fpath = os.path.join(output_dir, fname)
+            if not os.path.isfile(fpath):
+                continue
+            fid = hashlib.md5(fpath.encode('utf-8')).hexdigest()
+            if fid in audio_files_db:
+                continue
+            size_bytes = os.path.getsize(fpath)
+            created_at = datetime.fromtimestamp(os.path.getmtime(fpath)).isoformat()
+            podcast_id = ''
+            podcast_title = ''
+            for pid, pdata in podcasts_db.items():
+                if pdata.get('audio_file') == fpath:
+                    podcast_id = pid
+                    podcast_title = pdata.get('title', '')
+                    break
+            audio_files_db[fid] = {
+                'id': fid,
+                'filename': fname,
+                'size': f"{size_bytes / (1024*1024):.2f} MB",
+                'duration': '未知',
+                'created_at': created_at,
+                'podcast_id': podcast_id,
+                'podcast_title': podcast_title,
+                'file_path': fpath
+            }
+    except Exception as e:
+        print(f"扫描音频文件失败: {e}")
+
 @app.get("/api/audio-files", response_model=List[AudioFileInfo])
 async def get_audio_files():
-    """获取音频文件列表"""
+    """获取音频文件列表（包含已扫描的目录）"""
     try:
-        # 转换数据库记录为响应模型
+        ensure_scanned_audio_files()
         audio_file_list = []
         for audio_id, audio_data in audio_files_db.items():
             audio_file_list.append(AudioFileInfo(**audio_data))
-        
-        # 按创建时间倒序排列
         audio_file_list.sort(key=lambda x: x.created_at, reverse=True)
-        
         return audio_file_list
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"获取音频文件列表失败: {str(e)}")
@@ -533,11 +581,34 @@ async def get_audio_file(audio_id: str):
     if not file_path or not os.path.exists(file_path):
         raise HTTPException(status_code=404, detail="音频文件不存在")
     
+    if file_path.endswith('.wav'):
+        media_type = 'audio/wav'
+    elif file_path.endswith('.pcm'):
+        media_type = 'audio/pcm'
+    else:
+        media_type = 'audio/mpeg'
     return FileResponse(
         path=file_path,
         filename=audio_files_db[audio_id]["filename"],
-        media_type='audio/mpeg'
+        media_type=media_type
     )
+
+@app.delete("/api/audio-files/{audio_id}")
+async def delete_audio_file(audio_id: str):
+    """删除音频文件记录并尝试删除物理文件"""
+    if audio_id not in audio_files_db:
+        raise HTTPException(status_code=404, detail="音频文件不存在")
+    try:
+        file_path = audio_files_db[audio_id].get("file_path")
+        try:
+            if file_path and os.path.exists(file_path):
+                os.remove(file_path)
+        except Exception:
+            pass
+        del audio_files_db[audio_id]
+        return {"message": "音频文件已删除"}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"删除音频文件失败: {str(e)}")
 
 @app.post("/api/podcasts/{podcast_id}/upload")
 async def upload_podcast(podcast_id: str, title: str = Form(...)):
@@ -570,6 +641,89 @@ async def get_hot_topics(num: int = 10):
         }
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"获取热点话题失败: {str(e)}")
+
+@app.get("/api/stream-audio")
+async def stream_audio(path: str):
+    """流式传输音频文件"""
+    if not path or not os.path.exists(path):
+        raise HTTPException(status_code=404, detail="音频文件不存在")
+    
+    # 确定MIME类型
+    if path.endswith('.mp3'):
+        media_type = 'audio/mpeg'
+    elif path.endswith('.wav'):
+        media_type = 'audio/wav'
+    elif path.endswith('.pcm'):
+        media_type = 'audio/pcm'
+    else:
+        media_type = 'application/octet-stream'
+    
+    return FileResponse(
+        path=path,
+        media_type=media_type,
+        headers={
+            "Accept-Ranges": "bytes"
+        }
+    )
+
+@app.get("/api/download-audio")
+async def download_audio(path: str):
+    """下载音频文件"""
+    if not path or not os.path.exists(path):
+        raise HTTPException(status_code=404, detail="音频文件不存在")
+    
+    # 获取文件名
+    filename = os.path.basename(path)
+    
+    # 确定MIME类型
+    if path.endswith('.mp3'):
+        media_type = 'audio/mpeg'
+    elif path.endswith('.wav'):
+        media_type = 'audio/wav'
+    elif path.endswith('.pcm'):
+        media_type = 'audio/pcm'
+    else:
+        media_type = 'application/octet-stream'
+    
+    return FileResponse(
+        path=path,
+        filename=filename,
+        media_type=media_type
+    )
+
+@app.get("/api/view-script")
+async def view_script(path: str):
+    """查看脚本内容"""
+    if not path or not os.path.exists(path):
+        raise HTTPException(status_code=404, detail="脚本文件不存在")
+    
+    try:
+        with open(path, 'r', encoding='utf-8') as f:
+            content = f.read()
+        
+        # 返回HTML格式的脚本内容
+        html_content = f"""
+        <!DOCTYPE html>
+        <html>
+        <head>
+            <title>播客脚本</title>
+            <meta charset="utf-8">
+            <style>
+                body {{ font-family: Arial, sans-serif; line-height: 1.6; margin: 20px; }}
+                h1 {{ color: #333; }}
+                pre {{ background-color: #f5f5f5; padding: 15px; border-radius: 5px; overflow-x: auto; }}
+            </style>
+        </head>
+        <body>
+            <h1>播客脚本</h1>
+            <pre>{content}</pre>
+        </body>
+        </html>
+        """
+        
+        return HTMLResponse(content=html_content)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"读取脚本文件失败: {str(e)}")
 
 # 启动服务器
 if __name__ == "__main__":

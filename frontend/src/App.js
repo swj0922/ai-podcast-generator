@@ -41,7 +41,7 @@ function App() {
     {
       key: '/podcast',
       icon: <AudioOutlined />,
-      label: '播客管理',
+      label: '播客音频下载',
     },
     {
       key: '/chat',

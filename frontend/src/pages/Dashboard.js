@@ -25,45 +25,58 @@ const Dashboard = () => {
   });
 
   useEffect(() => {
-    // 模拟从后端获取数据
+    const formatTime = (iso) => {
+      if (!iso) return '';
+      const d = new Date(iso);
+      const diff = Math.floor((Date.now() - d.getTime()) / 60000);
+      if (diff < 1) return '刚刚';
+      if (diff < 60) return `${diff}分钟前`;
+      const h = Math.floor(diff / 60);
+      if (h < 24) return `${h}小时前`;
+      const day = Math.floor(h / 24);
+      return `${day}天前`;
+    };
     const fetchData = async () => {
       setLoading(true);
       try {
-        // 这里应该调用实际的API
-        // const response = await axios.get('/api/dashboard/stats');
-        
-        // 模拟数据
-        setTimeout(() => {
-          setStats({
-            totalPodcasts: 25,
-            totalAudioFiles: 120,
-            totalChats: 350,
-            totalModels: 5,
-            storageUsed: 65,
-            storageTotal: 100,
-            recentActivities: [
-              { key: '1', type: '播客生成', description: '创建了新的科普播客', time: '10分钟前', status: 'success' },
-              { key: '2', type: '音频转换', description: 'PCM转MP3完成', time: '25分钟前', status: 'success' },
-              { key: '3', type: '聊天', description: '与AI助手对话', time: '1小时前', status: 'info' },
-              { key: '4', type: '模型使用', description: '使用了文本生成模型', time: '2小时前', status: 'warning' },
-              { key: '5', type: '数据库查询', description: '查询了播客数据', time: '3小时前', status: 'default' },
-            ],
-            modelUsage: [
-              { name: '文本生成', value: 35 },
-              { name: '语音合成', value: 25 },
-              { name: '聊天对话', value: 20 },
-              { name: '数据分析', value: 15 },
-              { name: '其他', value: 5 },
-            ]
-          });
-          setLoading(false);
-        }, 1000);
+        const [podsRes, audsRes] = await Promise.all([
+          axios.get('/api/podcasts'),
+          axios.get('/api/audio-files')
+        ]);
+        const pods = podsRes.data || [];
+        const auds = audsRes.data || [];
+        const totalPodcasts = pods.length;
+        const totalAudioFiles = auds.length;
+        let totalChats = 0;
+        try {
+          const chatRes = await axios.get('/api/chat/history');
+          totalChats = (chatRes.data?.history || []).length;
+        } catch {}
+        const typeMap = { science: '科普', bedtime: '睡前故事', jokes: '笑话', news: '新闻' };
+        const modelUsage = Object.entries(pods.reduce((acc, p) => { const k = typeMap[p.type] || p.type; acc[k] = (acc[k] || 0) + 1; return acc; }, {})).map(([name, value]) => ({ name, value }));
+        const storageMB = auds.reduce((sum, a) => {
+          const s = parseFloat(String(a.size).replace(/[^\d.]/g, '')) || 0;
+          return sum + s;
+        }, 0);
+        const storageTotal = 100;
+        const storageUsed = Math.min(100, Math.round((storageMB / storageTotal) * 100));
+        const recentPodActs = pods.slice(0, 3).map((p, idx) => ({ key: `p-${idx}`, type: '播客生成', description: `生成 ${p.title}`, time: formatTime(p.created_at), status: p.status === '已完成' ? 'success' : 'info' }));
+        const recentAudActs = auds.slice(0, 2).map((a, idx) => ({ key: `a-${idx}`, type: '音频文件', description: `保存 ${a.filename}`, time: formatTime(a.created_at), status: 'success' }));
+        setStats({
+          totalPodcasts,
+          totalAudioFiles,
+          totalChats,
+          totalModels: modelUsage.length,
+          storageUsed,
+          storageTotal,
+          recentActivities: [...recentPodActs, ...recentAudActs],
+          modelUsage
+        });
+        setLoading(false);
       } catch (error) {
-        console.error('获取仪表盘数据失败:', error);
         setLoading(false);
       }
     };
-
     fetchData();
   }, []);
 

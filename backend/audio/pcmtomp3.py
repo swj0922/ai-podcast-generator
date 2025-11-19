@@ -1,6 +1,5 @@
 import os
 import wave
-from pydub import AudioSegment
 
 def pcm_to_wav(pcm_file, wav_file, sample_rate=24000, bit_depth=16, channels=1):
     try:
