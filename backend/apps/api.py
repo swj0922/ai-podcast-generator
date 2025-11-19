@@ -17,7 +17,7 @@ from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, BackgroundTasks, UploadFile, File, Form
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse, HTMLResponse
+from fastapi.responses import FileResponse, JSONResponse, HTMLResponse, StreamingResponse
 import hashlib
 from pydantic import BaseModel, Field
 import uvicorn
@@ -28,7 +28,7 @@ if project_root not in sys.path:
     sys.path.insert(0, project_root)
 
 # 导入项目模块
-from backend.apps.chat import process_user_input, chat_memory
+from backend.apps.chat import process_user_input, chat_memory, tools
 from backend.apps.pipeline import PodcastPipeline
 from backend.core.hot_topic import get_hot_topic
 from backend.integrations.upload import upload_episode_to_buzzsprout
@@ -174,6 +174,133 @@ async def chat(request: ChatRequest):
                 pass
         
         raise HTTPException(status_code=500, detail=f"处理聊天请求失败: {str(e)}")
+
+@app.get("/api/chat/stream")
+async def chat_stream(message: str, type: str = "general", session_id: Optional[str] = None):
+    try:
+        sid = session_id or str(uuid.uuid4())
+        chat_memory.add_message("user", message)
+        contents = chat_memory.get_conversation_history()
+        model = model_manager.get_model(MODEL_NAME)
+        def event_iter():
+            full = ""
+            yield "data: " + json.dumps({"type": "status", "text": "正在连接模型...", "session_id": sid}) + "\n\n"
+            tool_name = None
+            tool_args_buf = ""
+            sent_start_status = False
+            chosen_type = type
+            try:
+                m = message.lower()
+                if ("笑话" in message) or ("joke" in m):
+                    chosen_type = "jokes"
+                elif ("睡前" in message) or ("bedtime" in m):
+                    chosen_type = "bedtime"
+                elif ("科普" in message) or ("science" in m):
+                    chosen_type = "science"
+            except Exception:
+                pass
+            try:
+                for ev in model.stream_generate_with_tools(contents, tools):
+                    if not ev:
+                        continue
+                    if isinstance(ev, dict):
+                        if ev.get("type") == "token" and ev.get("text"):
+                            text = ev.get("text")
+                            full += text
+                            yield "data: " + json.dumps({"type": "token", "text": text, "session_id": sid}) + "\n\n"
+                        elif ev.get("type") == "tool_delta":
+                            if not sent_start_status:
+                                sent_start_status = True
+                                status_msg = "正在处理您的请求..."
+                                yield "data: " + json.dumps({"type": "token", "text": status_msg, "session_id": sid}) + "\n\n"
+                            if ev.get("name"):
+                                tool_name = ev.get("name")
+                            if ev.get("arguments"):
+                                tool_args_buf += ev.get("arguments")
+                        elif ev.get("type") == "finish" and ev.get("reason") == "tool_calls":
+                            # 执行工具调用
+                            func = tool_name or "generate_podcast"
+                            func_args = {}
+                            if tool_args_buf:
+                                try:
+                                    func_args = json.loads(tool_args_buf)
+                                except Exception:
+                                    func_args = {}
+                            # 默认填充
+                            if "topic" not in func_args:
+                                func_args["topic"] = message
+                            if "type" not in func_args and chosen_type:
+                                func_args["type"] = chosen_type if chosen_type in ["news","jokes","bedtime","science"] else "science"
+                            if "language" not in func_args:
+                                func_args["language"] = "chinese"
+                            # 运行播客生成并流式报告状态
+                            yield "data: " + json.dumps({"type": "status", "text": "正在生成播客脚本..."}) + "\n\n"
+                            try:
+                                if func_args.get("type") == "news":
+                                    from backend.apps.pipeline import PodcastPipeline
+                                    pipeline = PodcastPipeline()
+                                    result = pipeline.broadcast_pipeline(
+                                        specific_topic=func_args.get("topic"),
+                                        language=func_args.get("language", "chinese")
+                                    )
+                                    audio = result.get("final_audio")
+                                    script = result.get("broadcast_file")
+                                else:
+                                    from backend.agents.jokes_agent import JokesAgent
+                                    from backend.agents.bedtime_agent import BedtimeAgent
+                                    from backend.agents.science_agent import ScienceAgent
+                                    from backend.tts.voice import text_file_to_speech
+                                    from backend.audio.pcmtomp3 import pcm_to_wav
+                                    chosen = func_args.get("type")
+                                    topic = func_args.get("topic")
+                                    language = func_args.get("language","chinese")
+                                    if chosen == "jokes":
+                                        agent = JokesAgent(MODEL_NAME)
+                                        script_path = agent.run(topic, language)
+                                        voice_name = "Cherry"
+                                    elif chosen == "bedtime":
+                                        agent = BedtimeAgent(MODEL_NAME)
+                                        script_path = agent.run(topic, language)
+                                        voice_name = "Cherry"
+                                    else:
+                                        agent = ScienceAgent(MODEL_NAME)
+                                        script_path = agent.run(topic, language)
+                                        voice_name = "Ethan"
+                                    yield "data: " + json.dumps({"type": "status", "text": "正在合成语音..."}) + "\n\n"
+                                    pcm_path = text_file_to_speech(script_path, voice_name=voice_name)
+                                    if not os.path.isabs(pcm_path):
+                                        pcm_path = os.path.abspath(pcm_path)
+                                    wav_path = pcm_path.replace(".pcm", ".wav")
+                                    try:
+                                        pcm_to_wav(pcm_path, wav_path, sample_rate=24000, bit_depth=16, channels=1)
+                                        audio = wav_path
+                                    except Exception:
+                                        audio = pcm_path
+                                    if not os.path.isabs(script_path):
+                                        script = os.path.abspath(script_path)
+                                    else:
+                                        script = script_path
+                                # 返回结果事件
+                                yield "data: " + json.dumps({"type": "result", "audio": audio, "script": script}) + "\n\n"
+                            except Exception as e:
+                                yield "data: " + json.dumps({"type": "error", "error": str(e)}) + "\n\n"
+                    elif isinstance(ev, str):
+                        full += ev
+                        yield "data: " + json.dumps({"type": "token", "text": ev, "session_id": sid}) + "\n\n"
+                chat_memory.add_message("assistant", full)
+                yield "data: " + json.dumps({"type": "done", "session_id": sid}) + "\n\n"
+            except Exception as e:
+                yield "data: " + json.dumps({"type": "error", "error": str(e)}) + "\n\n"
+        return StreamingResponse(
+            event_iter(), 
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "Connection": "keep-alive"
+            }
+        )
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"处理流式聊天请求失败: {str(e)}")
 
 @app.get("/api/chat/history")
 async def get_chat_history():

@@ -22,14 +22,13 @@ import {
   AudioOutlined,
   FileTextOutlined,
   HistoryOutlined,
-  DownloadOutlined,
-  PlayCircleOutlined
+  DownloadOutlined
 } from '@ant-design/icons';
 import axios from 'axios';
 
 const { TextArea } = Input;
 const { Option } = Select;
-const { Title, Text } = Typography;
+const { Text } = Typography;
 
 const ChatInterface = () => {
   const [messages, setMessages] = useState([]);
@@ -39,6 +38,7 @@ const ChatInterface = () => {
   const [chatHistory, setChatHistory] = useState([]);
   const [historyLoading, setHistoryLoading] = useState(false);
   const messagesEndRef = useRef(null);
+  const streamRef = useRef(null);
 
   // 滚动到消息底部
   const scrollToBottom = () => {
@@ -88,7 +88,6 @@ const ChatInterface = () => {
     }
   };
 
-  // 发送消息
   const sendMessage = async () => {
     if (!inputValue.trim()) return;
     
@@ -105,42 +104,41 @@ const ChatInterface = () => {
     setLoading(true);
     
     try {
-      const response = await axios.post('/api/chat', { 
-        message: currentInput, 
-        type: chatType 
-      });
-      
-      // 检查响应是否包含音频信息
-      let audioInfo = null;
-      let responseText = response.data.response;
-      
-      if (response.data.audioInfo) {
-        audioInfo = response.data.audioInfo;
-      }
-      
-      const aiReply = {
-        key: Date.now() + 1,
-        type: 'ai',
-        content: responseText,
-        timestamp: new Date(response.data.timestamp).toLocaleTimeString(),
-        audioInfo: audioInfo
+      const aiKey = Date.now() + 1;
+      setMessages(prev => [...prev, { key: aiKey, type: 'ai', content: '', timestamp: new Date().toLocaleTimeString() }]);
+      const url = `http://localhost:5000/api/chat/stream?message=${encodeURIComponent(currentInput)}&type=${encodeURIComponent(chatType)}`;
+      const es = new EventSource(url);
+      streamRef.current = es;
+      es.onmessage = (e) => {
+        try {
+          const data = JSON.parse(e.data);
+          if (data.type === 'token') {
+            setMessages(prev => prev.map(m => m.key === aiKey ? { ...m, content: m.content + data.text } : m));
+          } else if (data.type === 'status') {
+            setMessages(prev => prev.map(m => m.key === aiKey ? { ...m, content: (m.content || '') + '\n' + data.text } : m));
+          } else if (data.type === 'result') {
+            setMessages(prev => prev.map(m => m.key === aiKey ? { ...m, audioInfo: { audio: data.audio, script: data.script } } : m));
+          } else if (data.type === 'done') {
+            setLoading(false);
+            es.close();
+            streamRef.current = null;
+          } else if (data.type === 'error') {
+            setLoading(false);
+            es.close();
+            streamRef.current = null;
+            message.error('发送消息失败');
+          }
+        } catch (_) {}
       };
-      
-      setMessages(prev => [...prev, aiReply]);
+      es.onerror = () => {
+        setLoading(false);
+        try { es.close(); } catch (_) {}
+        streamRef.current = null;
+        message.error('流式连接出错');
+      };
     } catch (error) {
-      console.error('发送消息失败:', error);
-      message.error('发送消息失败');
-      
-      // 添加错误消息
-      const errorMessage = {
-        key: Date.now() + 1,
-        type: 'ai',
-        content: '抱歉，处理您的请求时出现了错误。请稍后再试。',
-        timestamp: new Date().toLocaleTimeString(),
-      };
-      setMessages(prev => [...prev, errorMessage]);
-    } finally {
       setLoading(false);
+      message.error('发送消息失败');
     }
   };
 
@@ -159,39 +157,7 @@ const ChatInterface = () => {
     }
   };
 
-  // 清空聊天历史
-  const clearChatHistory = async () => {
-    try {
-      await axios.delete('/api/chat/history');
-      setChatHistory([]);
-      message.success('聊天历史已清空');
-    } catch (error) {
-      console.error('清空聊天历史失败:', error);
-      message.error('清空聊天历史失败');
-    }
-  };
-
-  // 保存聊天会话
-  const saveChatSession = async () => {
-    if (messages.length < 2) {
-      message.warning('没有足够的聊天内容可以保存');
-      return;
-    }
-    
-    try {
-      const response = await axios.post('/api/chat/history', {
-        messages: messages,
-        title: messages[0].content.substring(0, 20) + '...',
-        type: chatType
-      });
-      
-      message.success('聊天会话已保存');
-      fetchChatHistory(); // 刷新历史列表
-    } catch (error) {
-      console.error('保存聊天会话失败:', error);
-      message.error('保存聊天会话失败');
-    }
-  };
+  
 
 
 
@@ -213,6 +179,15 @@ const ChatInterface = () => {
   useEffect(() => {
     scrollToBottom();
   }, [messages]);
+
+  useEffect(() => {
+    return () => {
+      if (streamRef.current) {
+        try { streamRef.current.close(); } catch (_) {}
+        streamRef.current = null;
+      }
+    };
+  }, []);
 
   return (
     <div style={{ height: 'calc(100vh - 112px)' }}>

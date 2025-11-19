@@ -25,12 +25,11 @@ import {
   UploadOutlined,
   CloudUploadOutlined
 } from '@ant-design/icons';
-import axios from 'axios';
 
 const { Option } = Select;
 const { TextArea } = Input;
 const { TabPane } = Tabs;
-const { Title, Text } = Typography;
+
 
 const Settings = () => {
   const [loading, setLoading] = useState(false);
@@ -246,7 +245,7 @@ const Settings = () => {
   // 初始化
   useEffect(() => {
     fetchSettings();
-  }, []);
+  }, [fetchSettings]);
 
   return (
     <div>

@@ -9,7 +9,6 @@ import {
   Tabs, 
   Form, 
   message, 
-  Spin,
   Row,
   Col,
   Divider
@@ -25,7 +24,6 @@ import {
   TableOutlined
 } from '@ant-design/icons';
 import ReactECharts from 'echarts-for-react';
-import axios from 'axios';
 
 const { Option } = Select;
 const { TextArea } = Input;
@@ -235,7 +233,7 @@ const DatabaseVisualization = () => {
     if (selectedTable) {
       fetchTableData(selectedTable);
     }
-  }, [selectedTable, dataLimit]);
+  }, [selectedTable, dataLimit, fetchTableData]);
 
   return (
     <div>

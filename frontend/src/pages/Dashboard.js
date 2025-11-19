@@ -1,11 +1,10 @@
 import React, { useState, useEffect } from 'react';
-import { Card, Row, Col, Statistic, Progress, Table, Tag, Space } from 'antd';
+import { Card, Row, Col, Statistic, Progress, Table, Tag } from 'antd';
 import { 
   DatabaseOutlined, 
   AudioOutlined, 
   MessageOutlined,
   CloudServerOutlined,
-  UserOutlined,
   ClockCircleOutlined
 } from '@ant-design/icons';
 import ReactECharts from 'echarts-for-react';

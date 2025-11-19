@@ -44,6 +44,10 @@ class BaseModel(ABC):
         """使用工具生成内容"""
         pass
 
+    @abstractmethod
+    def stream_generate_with_tools(self, contents: List[Dict], tools: List[Dict], **kwargs):
+        pass
+
 class GeminiModel(BaseModel):
     """Gemini模型实现，使用OpenAI兼容格式"""
     
@@ -136,6 +140,52 @@ class GeminiModel(BaseModel):
                 #"response_id": None
             }
 
+    def stream_generate_with_tools(self, contents: List[Dict], tools: List[Dict], temperature: float = 0.7, max_tokens: int = 32000):
+        try:
+            messages = []
+            for content in contents:
+                role = content.get("role", "user")
+                text = content.get("text", "")
+                messages.append({"role": role, "content": text})
+            openai_tools = []
+            for tool in tools:
+                openai_tools.append({"type": "function", "function": tool})
+            response = self.client.chat.completions.create(
+                model=self.model_name,
+                messages=messages,
+                tools=openai_tools,
+                tool_choice="auto",
+                temperature=temperature,
+                max_tokens=max_tokens,
+                stream=True
+            )
+            for chunk in response:
+                try:
+                    choice = chunk.choices[0]
+                    delta = getattr(choice, "delta", None) or choice.get("delta")
+                    if delta:
+                        # content tokens
+                        if (hasattr(delta, "content") and delta.content) or (isinstance(delta, dict) and delta.get("content")):
+                            text = delta.content if hasattr(delta, "content") else delta.get("content")
+                            yield {"type": "token", "text": text}
+                        # tool call streaming
+                        tool_calls = getattr(delta, "tool_calls", None) or (delta.get("tool_calls") if isinstance(delta, dict) else None)
+                        if tool_calls:
+                            for tc in tool_calls:
+                                fn = getattr(tc, "function", None) or tc.get("function")
+                                name = getattr(fn, "name", None) if fn else (fn.get("name") if isinstance(fn, dict) else None)
+                                args = getattr(fn, "arguments", None) if fn else (fn.get("arguments") if isinstance(fn, dict) else None)
+                                if args or name:
+                                    yield {"type": "tool_delta", "name": name, "arguments": args or ""}
+                    # finish reason
+                    finish = getattr(choice, "finish_reason", None) or choice.get("finish_reason")
+                    if finish:
+                        yield {"type": "finish", "reason": finish}
+                except Exception:
+                    continue
+        except Exception as e:
+            yield {"type": "error", "error": str(e)}
+
 class DoubaoModel(BaseModel):
     """Doubao模型实现，使用OpenAI兼容格式"""
     
@@ -227,6 +277,49 @@ class DoubaoModel(BaseModel):
                 "usage_metadata": None,
                 "response_id": None
             }
+
+    def stream_generate_with_tools(self, contents: List[Dict], tools: List[Dict], temperature: float = 0.7, max_tokens: int = 32000):
+        try:
+            messages = []
+            for content in contents:
+                role = content.get("role", "user")
+                text = content.get("text", "")
+                messages.append({"role": role, "content": text})
+            openai_tools = []
+            for tool in tools:
+                openai_tools.append({"type": "function", "function": tool})
+            response = self.client.chat.completions.create(
+                model=self.model_name,
+                messages=messages,
+                tools=openai_tools,
+                tool_choice="auto",
+                temperature=temperature,
+                max_tokens=max_tokens,
+                stream=True
+            )
+            for chunk in response:
+                try:
+                    choice = chunk.choices[0]
+                    delta = getattr(choice, "delta", None) or choice.get("delta")
+                    if delta:
+                        if (hasattr(delta, "content") and delta.content) or (isinstance(delta, dict) and delta.get("content")):
+                            text = delta.content if hasattr(delta, "content") else delta.get("content")
+                            yield {"type": "token", "text": text}
+                        tool_calls = getattr(delta, "tool_calls", None) or (delta.get("tool_calls") if isinstance(delta, dict) else None)
+                        if tool_calls:
+                            for tc in tool_calls:
+                                fn = getattr(tc, "function", None) or tc.get("function")
+                                name = getattr(fn, "name", None) if fn else (fn.get("name") if isinstance(fn, dict) else None)
+                                args = getattr(fn, "arguments", None) if fn else (fn.get("arguments") if isinstance(fn, dict) else None)
+                                if args or name:
+                                    yield {"type": "tool_delta", "name": name, "arguments": args or ""}
+                    finish = getattr(choice, "finish_reason", None) or choice.get("finish_reason")
+                    if finish:
+                        yield {"type": "finish", "reason": finish}
+                except Exception:
+                    continue
+        except Exception as e:
+            yield {"type": "error", "error": str(e)}
 
 class QwenModel(BaseModel):
     """通义千问模型实现，使用OpenAI兼容格式"""
@@ -325,6 +418,51 @@ class QwenModel(BaseModel):
                 "usage_metadata": None,
                 "response_id": None
             }
+
+    def stream_generate_with_tools(self, contents: List[Dict], tools: List[Dict], temperature: float = 0.7, max_tokens: int = 32768):
+        try:
+            messages = []
+            for content in contents:
+                role = content.get("role", "user")
+                if role not in ["system", "user", "assistant", "tool"]:
+                    role = "user"
+                text = content.get("text", "")
+                messages.append({"role": role, "content": text})
+            openai_tools = []
+            for tool in tools:
+                openai_tools.append({"type": "function", "function": tool})
+            response = self.client.chat.completions.create(
+                model=self.model_name,
+                messages=messages,
+                tools=openai_tools,
+                tool_choice="auto",
+                temperature=temperature,
+                max_tokens=max_tokens,
+                stream=True
+            )
+            for chunk in response:
+                try:
+                    choice = chunk.choices[0]
+                    delta = getattr(choice, "delta", None) or choice.get("delta")
+                    if delta:
+                        if (hasattr(delta, "content") and delta.content) or (isinstance(delta, dict) and delta.get("content")):
+                            text = delta.content if hasattr(delta, "content") else delta.get("content")
+                            yield {"type": "token", "text": text}
+                        tool_calls = getattr(delta, "tool_calls", None) or (delta.get("tool_calls") if isinstance(delta, dict) else None)
+                        if tool_calls:
+                            for tc in tool_calls:
+                                fn = getattr(tc, "function", None) or tc.get("function")
+                                name = getattr(fn, "name", None) if fn else (fn.get("name") if isinstance(fn, dict) else None)
+                                args = getattr(fn, "arguments", None) if fn else (fn.get("arguments") if isinstance(fn, dict) else None)
+                                if args or name:
+                                    yield {"type": "tool_delta", "name": name, "arguments": args or ""}
+                    finish = getattr(choice, "finish_reason", None) or choice.get("finish_reason")
+                    if finish:
+                        yield {"type": "finish", "reason": finish}
+                except Exception:
+                    continue
+        except Exception as e:
+            yield {"type": "error", "error": str(e)}
 
 class ModelManager:
     """模型管理器，负责创建和管理不同类型的模型"""

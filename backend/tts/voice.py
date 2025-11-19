@@ -95,7 +95,8 @@ def text_to_speech(text, voice_name, output_filename):
     callback = MyCallback(output_filename)
     try:
         qwen_tts_realtime = QwenTtsRealtime(
-            model='qwen-tts-realtime',
+            #model='qwen-tts-realtime',
+            model='qwen-tts-flash',
             callback=callback,
         )
         qwen_tts_realtime.connect()
