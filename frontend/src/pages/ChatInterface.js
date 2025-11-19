@@ -106,39 +106,59 @@ const ChatInterface = () => {
     try {
       const aiKey = Date.now() + 1;
       setMessages(prev => [...prev, { key: aiKey, type: 'ai', content: '', timestamp: new Date().toLocaleTimeString() }]);
-      const url = `http://localhost:5000/api/chat/stream?message=${encodeURIComponent(currentInput)}&type=${encodeURIComponent(chatType)}`;
-      const es = new EventSource(url);
-      streamRef.current = es;
-      es.onmessage = (e) => {
-        try {
-          const data = JSON.parse(e.data);
-          if (data.type === 'token') {
-            setMessages(prev => prev.map(m => m.key === aiKey ? { ...m, content: m.content + data.text } : m));
-          } else if (data.type === 'status') {
-            setMessages(prev => prev.map(m => m.key === aiKey ? { ...m, content: (m.content || '') + '\n' + data.text } : m));
-          } else if (data.type === 'result') {
-            setMessages(prev => prev.map(m => m.key === aiKey ? { ...m, audioInfo: { audio: data.audio, script: data.script } } : m));
-          } else if (data.type === 'done') {
-            setLoading(false);
-            es.close();
-            streamRef.current = null;
-          } else if (data.type === 'error') {
-            setLoading(false);
-            es.close();
-            streamRef.current = null;
-            message.error('发送消息失败');
+      
+      // 使用 fetch API 替代 EventSource
+      const url = `/api/chat/stream?message=${encodeURIComponent(currentInput)}&type=${encodeURIComponent(chatType)}`;
+      const response = await fetch(url);
+      
+      if (!response.ok) {
+        throw new Error(`HTTP error! status: ${response.status}`);
+      }
+      
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      
+      while (true) {
+        const { done, value } = await reader.read();
+        
+        if (done) {
+          setLoading(false);
+          break;
+        }
+        
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split('\n\n');
+        buffer = lines.pop() || '';
+        
+        for (const line of lines) {
+          if (line.startsWith('data: ')) {
+            try {
+              const data = JSON.parse(line.substring(6));
+              if (data.type === 'token') {
+                setMessages(prev => prev.map(m => m.key === aiKey ? { ...m, content: m.content + data.text } : m));
+              } else if (data.type === 'status') {
+                setMessages(prev => prev.map(m => m.key === aiKey ? { ...m, content: (m.content || '') + '\n' + data.text } : m));
+              } else if (data.type === 'result') {
+                setMessages(prev => prev.map(m => m.key === aiKey ? { ...m, audioInfo: { audio: data.audio, script: data.script } } : m));
+              } else if (data.type === 'done') {
+                setLoading(false);
+                return;
+              } else if (data.type === 'error') {
+                setLoading(false);
+                message.error('发送消息失败: ' + (data.error || '未知错误'));
+                return;
+              }
+            } catch (e) {
+              console.error('解析SSE数据失败:', e);
+            }
           }
-        } catch (_) {}
-      };
-      es.onerror = () => {
-        setLoading(false);
-        try { es.close(); } catch (_) {}
-        streamRef.current = null;
-        message.error('流式连接出错');
-      };
+        }
+      }
     } catch (error) {
       setLoading(false);
-      message.error('发送消息失败');
+      console.error('发送消息失败:', error);
+      message.error('发送消息失败: ' + (error.message || '未知错误'));
     }
   };
 

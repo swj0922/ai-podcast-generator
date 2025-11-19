@@ -178,12 +178,15 @@ async def chat(request: ChatRequest):
 @app.get("/api/chat/stream")
 async def chat_stream(message: str, type: str = "general", session_id: Optional[str] = None):
     try:
+        print(f"收到流式聊天请求: message={message}, type={type}")
         sid = session_id or str(uuid.uuid4())
         chat_memory.add_message("user", message)
         contents = chat_memory.get_conversation_history()
         model = model_manager.get_model(MODEL_NAME)
+        print(f"已获取模型: {MODEL_NAME}")
         def event_iter():
             full = ""
+            print("开始流式响应")
             yield "data: " + json.dumps({"type": "status", "text": "正在连接模型...", "session_id": sid}) + "\n\n"
             tool_name = None
             tool_args_buf = ""
@@ -200,9 +203,11 @@ async def chat_stream(message: str, type: str = "general", session_id: Optional[
             except Exception:
                 pass
             try:
+                print("开始流式生成内容")
                 for ev in model.stream_generate_with_tools(contents, tools):
                     if not ev:
                         continue
+                    print(f"收到事件: {ev}")
                     if isinstance(ev, dict):
                         if ev.get("type") == "token" and ev.get("text"):
                             text = ev.get("text")
@@ -218,7 +223,6 @@ async def chat_stream(message: str, type: str = "general", session_id: Optional[
                             if ev.get("arguments"):
                                 tool_args_buf += ev.get("arguments")
                         elif ev.get("type") == "finish" and ev.get("reason") == "tool_calls":
-                            # 执行工具调用
                             func = tool_name or "generate_podcast"
                             func_args = {}
                             if tool_args_buf:
@@ -226,14 +230,12 @@ async def chat_stream(message: str, type: str = "general", session_id: Optional[
                                     func_args = json.loads(tool_args_buf)
                                 except Exception:
                                     func_args = {}
-                            # 默认填充
                             if "topic" not in func_args:
                                 func_args["topic"] = message
                             if "type" not in func_args and chosen_type:
                                 func_args["type"] = chosen_type if chosen_type in ["news","jokes","bedtime","science"] else "science"
                             if "language" not in func_args:
                                 func_args["language"] = "chinese"
-                            # 运行播客生成并流式报告状态
                             yield "data: " + json.dumps({"type": "status", "text": "正在生成播客脚本..."}) + "\n\n"
                             try:
                                 if func_args.get("type") == "news":
@@ -280,7 +282,6 @@ async def chat_stream(message: str, type: str = "general", session_id: Optional[
                                         script = os.path.abspath(script_path)
                                     else:
                                         script = script_path
-                                # 返回结果事件
                                 yield "data: " + json.dumps({"type": "result", "audio": audio, "script": script}) + "\n\n"
                             except Exception as e:
                                 yield "data: " + json.dumps({"type": "error", "error": str(e)}) + "\n\n"
@@ -290,16 +291,20 @@ async def chat_stream(message: str, type: str = "general", session_id: Optional[
                 chat_memory.add_message("assistant", full)
                 yield "data: " + json.dumps({"type": "done", "session_id": sid}) + "\n\n"
             except Exception as e:
+                print(f"流式生成过程中出错: {e}")
                 yield "data: " + json.dumps({"type": "error", "error": str(e)}) + "\n\n"
         return StreamingResponse(
             event_iter(), 
             media_type="text/event-stream",
             headers={
                 "Cache-Control": "no-cache",
-                "Connection": "keep-alive"
+                "Connection": "keep-alive",
+                "Access-Control-Allow-Origin": "*",
+                "Access-Control-Allow-Headers": "*",
             }
         )
     except Exception as e:
+        print(f"处理流式聊天请求失败: {e}")
         raise HTTPException(status_code=500, detail=f"处理流式聊天请求失败: {str(e)}")
 
 @app.get("/api/chat/history")
