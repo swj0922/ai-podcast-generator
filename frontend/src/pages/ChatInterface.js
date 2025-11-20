@@ -26,6 +26,9 @@ import {
 } from '@ant-design/icons';
 import axios from 'axios';
 
+const API_BASE = process.env.REACT_APP_API_BASE || (window.location.port === '3000' ? 'http://localhost:5000' : '');
+const apiUrl = (path) => (API_BASE ? `${API_BASE}${path}` : path);
+
 const { TextArea } = Input;
 const { Option } = Select;
 const { Text } = Typography;
@@ -49,7 +52,7 @@ const ChatInterface = () => {
   const fetchChatHistory = async () => {
     setHistoryLoading(true);
     try {
-      const response = await axios.get('/api/chat/history');
+      const response = await axios.get(apiUrl('/api/chat/history'));
       setChatHistory(response.data.history);
     } catch (error) {
       console.error('获取聊天历史失败:', error);
@@ -66,7 +69,7 @@ const ChatInterface = () => {
       const filename = audioPath.split('\\').pop().split('/').pop();
       
       // 创建下载链接
-      const response = await axios.get(`/api/download-audio`, {
+      const response = await axios.get(apiUrl(`/api/download-audio`), {
         params: { path: audioPath },
         responseType: 'blob'
       });
@@ -90,6 +93,8 @@ const ChatInterface = () => {
 
   const sendMessage = async () => {
     if (!inputValue.trim()) return;
+    try { if (streamRef.current && streamRef.current.close) { streamRef.current.close(); } } catch (_) {}
+    streamRef.current = null;
     
     const userMessage = {
       key: Date.now(),
@@ -106,59 +111,68 @@ const ChatInterface = () => {
     try {
       const aiKey = Date.now() + 1;
       setMessages(prev => [...prev, { key: aiKey, type: 'ai', content: '', timestamp: new Date().toLocaleTimeString() }]);
-      
-      // 使用 fetch API 替代 EventSource
-      const url = `/api/chat/stream?message=${encodeURIComponent(currentInput)}&type=${encodeURIComponent(chatType)}`;
-      const response = await fetch(url);
-      
-      if (!response.ok) {
-        throw new Error(`HTTP error! status: ${response.status}`);
-      }
-      
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = '';
-      
-      while (true) {
-        const { done, value } = await reader.read();
-        
-        if (done) {
-          setLoading(false);
-          break;
-        }
-        
-        buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split('\n\n');
-        buffer = lines.pop() || '';
-        
-        for (const line of lines) {
-          if (line.startsWith('data: ')) {
-            try {
-              const data = JSON.parse(line.substring(6));
-              if (data.type === 'token') {
-                setMessages(prev => prev.map(m => m.key === aiKey ? { ...m, content: m.content + data.text } : m));
-              } else if (data.type === 'status') {
-                setMessages(prev => prev.map(m => m.key === aiKey ? { ...m, content: (m.content || '') + '\n' + data.text } : m));
-              } else if (data.type === 'result') {
-                setMessages(prev => prev.map(m => m.key === aiKey ? { ...m, audioInfo: { audio: data.audio, script: data.script } } : m));
-              } else if (data.type === 'done') {
-                setLoading(false);
-                return;
-              } else if (data.type === 'error') {
-                setLoading(false);
-                message.error('发送消息失败: ' + (data.error || '未知错误'));
-                return;
-              }
-            } catch (e) {
-              console.error('解析SSE数据失败:', e);
+      const url = apiUrl(`/api/chat/stream?message=${encodeURIComponent(currentInput)}&type=${encodeURIComponent(chatType)}`);
+      console.log('Connecting to EventSource:', url);
+
+      let accumulatedContent = '';
+      let receivedFirstToken = false;
+      const es = new EventSource(url);
+      streamRef.current = es;
+
+      es.onopen = () => {
+        console.log('SSE connection opened');
+      };
+
+      es.onmessage = (e) => {
+        try {
+          const data = JSON.parse(e.data);
+          if (data.type === 'token') {
+            if (!receivedFirstToken) {
+              receivedFirstToken = true;
+              setLoading(false);
             }
+            accumulatedContent += data.text;
+            setMessages(prev => prev.map(m => m.key === aiKey ? { ...m, content: accumulatedContent } : m));
+            setTimeout(scrollToBottom, 0);
+          } else if (data.type === 'status') {
+            if (!receivedFirstToken && data.text === '连接已建立，正在处理您的请求...') {
+              return;
+            }
+            accumulatedContent += '\n[' + data.text + ']';
+            setMessages(prev => prev.map(m => m.key === aiKey ? { ...m, content: accumulatedContent } : m));
+            setTimeout(scrollToBottom, 0);
+          } else if (data.type === 'result') {
+            setMessages(prev => prev.map(m => m.key === aiKey ? { ...m, audioInfo: { audio: data.audio, script: data.script } } : m));
+            setLoading(false);
+          } else if (data.type === 'tool_done') {
+            console.log('工具调用完成');
+          } else if (data.type === 'done') {
+            setLoading(false);
+            es.close();
+            streamRef.current = null;
+          } else if (data.type === 'error') {
+            setLoading(false);
+            message.error('发送消息失败: ' + (data.error || '未知错误'));
+            es.close();
+            streamRef.current = null;
           }
+        } catch (err) {
+          console.error('解析SSE数据失败:', err, 'raw data:', e.data);
         }
-      }
+      };
+
+      es.onerror = (err) => {
+        console.error('SSE connection error:', err);
+        setLoading(false);
+        try { es.close(); } catch (_) {}
+        streamRef.current = null;
+        message.error('流连接错误');
+      };
     } catch (error) {
       setLoading(false);
       console.error('发送消息失败:', error);
       message.error('发送消息失败: ' + (error.message || '未知错误'));
+      streamRef.current = null;
     }
   };
 
@@ -166,7 +180,7 @@ const ChatInterface = () => {
   const loadChatHistory = async (historyId) => {
     setLoading(true);
     try {
-      const response = await axios.get(`/api/chat/history/${historyId}`);
+      const response = await axios.get(apiUrl(`/api/chat/history/${historyId}`));
       setMessages(response.data.messages);
       setLoading(false);
       message.success('已加载聊天历史');
@@ -203,7 +217,13 @@ const ChatInterface = () => {
   useEffect(() => {
     return () => {
       if (streamRef.current) {
-        try { streamRef.current.close(); } catch (_) {}
+        if (streamRef.current.close) {
+          // EventSource实例
+          streamRef.current.close();
+        } else if (streamRef.current.abort) {
+          // AbortController实例
+          try { streamRef.current.abort(); } catch (_) {}
+        }
         streamRef.current = null;
       }
     };
@@ -283,7 +303,7 @@ const ChatInterface = () => {
                           style={{ backgroundColor: item.type === 'user' ? '#1890ff' : '#52c41a' }}
                         />
                       }
-                      content={
+                      description={
                         <div style={{ 
                           maxWidth: '70%', 
                           padding: '10px 15px', 
@@ -292,8 +312,6 @@ const ChatInterface = () => {
                           color: item.type === 'user' ? 'white' : 'black',
                         }}>
                           <div style={{ whiteSpace: 'pre-wrap' }}>{item.content}</div>
-                          
-                          {/* 如果有音频信息，显示音频播放器和下载按钮 */}
                           {item.audioInfo && item.audioInfo.audio && (
                             <div style={{ marginTop: '10px', padding: '10px', backgroundColor: 'rgba(0,0,0,0.05)', borderRadius: '8px' }}>
                               <div style={{ marginBottom: '8px', fontSize: '14px', fontWeight: 'bold' }}>
@@ -302,7 +320,7 @@ const ChatInterface = () => {
                               <audio 
                                 controls 
                                 style={{ width: '100%', marginBottom: '8px' }}
-                                src={`/api/stream-audio?path=${encodeURIComponent(item.audioInfo.audio)}`}
+                                src={apiUrl(`/api/stream-audio?path=${encodeURIComponent(item.audioInfo.audio)}`)}
                               >
                                 您的浏览器不支持音频播放
                               </audio>
@@ -319,7 +337,6 @@ const ChatInterface = () => {
                                   size="small" 
                                   icon={<FileTextOutlined />}
                                   onClick={() => {
-                                    // 创建一个新窗口查看脚本内容
                                     window.open(`/api/view-script?path=${encodeURIComponent(item.audioInfo.script)}`, '_blank');
                                   }}
                                 >
@@ -328,7 +345,6 @@ const ChatInterface = () => {
                               </div>
                             </div>
                           )}
-                          
                           <div style={{ fontSize: '12px', marginTop: '5px', opacity: 0.7 }}>
                             {item.timestamp}
                           </div>

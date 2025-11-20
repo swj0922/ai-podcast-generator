@@ -1,5 +1,4 @@
 from dotenv import load_dotenv
-from dotenv import load_dotenv
 import os
 from datetime import datetime
 import time
@@ -256,52 +255,17 @@ def process_user_input(user_input):
                     return f"已生成新闻播客：{result}"
 
                 else:
-                    from backend.agents.jokes_agent import JokesAgent
-                    from backend.agents.bedtime_agent import BedtimeAgent
-                    from backend.agents.science_agent import ScienceAgent
-                    from backend.tts.voice import text_file_to_speech
-                    from backend.audio.pcmtomp3 import pcm_to_wav
+                    from backend.agents.base import get_agent_and_voice
+                    from backend.tts.voice import script_to_final_audio
 
-                    if chosen_type == "jokes":
-                        agent = JokesAgent(MODEL_NAME)
-                        script_path = agent.run(topic, language)
-                        voice_name = "Cherry"
-                    elif chosen_type == "bedtime":
-                        agent = BedtimeAgent(MODEL_NAME)
-                        script_path = agent.run(topic, language)
-                        voice_name = "Cherry"
-                    else:
-                        agent = ScienceAgent(MODEL_NAME)
-                        script_path = agent.run(topic, language)
-                        voice_name = "Ethan"
-
-                    pcm_path = text_file_to_speech(script_path, voice_name=voice_name)
-                    
-                    # 确保音频文件路径为绝对路径
-                    if not os.path.isabs(pcm_path):
-                        pcm_path = os.path.abspath(pcm_path)
-                    
-                    wav_path = pcm_path.replace(".pcm", ".wav")
-                    try:
-                        print("正在将音频保存为wav格式")
-                        pcm_to_wav(pcm_path, wav_path, sample_rate=24000, bit_depth=16, channels=1)
-                        final_audio = wav_path
-                    except Exception:
-                        print("正在将音频保存为pcm格式")
-                        final_audio = pcm_path
-
-                    # 确保脚本路径为绝对路径
-                    if not os.path.isabs(script_path):
-                        script_path = os.path.abspath(script_path)
+                    agent, voice_name, _ = get_agent_and_voice(chosen_type, MODEL_NAME)
+                    script_path = agent.run(topic, language)
+                    final_audio, script_path = script_to_final_audio(script_path, voice_name=voice_name)
 
                     func_duration = time.time() - func_start_time
                     metrics.record_pipeline_duration(language, func_duration)
 
-                    result = {
-                        "type": chosen_type,
-                        "script": script_path,
-                        "audio": final_audio
-                    }
+                    result = {"type": chosen_type, "script": script_path, "audio": final_audio}
                     chat_memory.add_message("assistant", f"已生成播客：{result}")
                     return result
 

@@ -48,6 +48,10 @@ class BaseModel(ABC):
     def stream_generate_with_tools(self, contents: List[Dict], tools: List[Dict], **kwargs):
         pass
 
+    @abstractmethod
+    def stream_generate_content(self, prompt: str, **kwargs):
+        pass
+
 class GeminiModel(BaseModel):
     """Gemini模型实现，使用OpenAI兼容格式"""
     
@@ -81,6 +85,31 @@ class GeminiModel(BaseModel):
         except Exception as e:
             print(f"Gemini生成内容失败: {e}")
             return f"生成失败: {str(e)}"
+
+    def stream_generate_content(self, prompt: str, temperature: float = 0.7, max_tokens: int = 32000):
+        try:
+            response = self.client.chat.completions.create(
+                model=self.model_name,
+                messages=[
+                    {"role": "user", "content": prompt}
+                ],
+                temperature=temperature,
+                max_tokens=max_tokens,
+                stream=True
+            )
+            for chunk in response:
+                try:
+                    choice = chunk.choices[0]
+                    delta = getattr(choice, "delta", None) or choice.get("delta")
+                    if delta:
+                        if (hasattr(delta, "content") and delta.content) or (isinstance(delta, dict) and delta.get("content")):
+                            text = delta.content if hasattr(delta, "content") else delta.get("content")
+                            if text:
+                                yield text
+                except Exception:
+                    continue
+        except Exception as e:
+            yield ""
     
     @monitor_model_call('model_name') if PROMETHEUS_AVAILABLE else lambda func: func
     def generate_content_with_tools(self, contents: List[Dict], tools: List[Dict], temperature: float = 0.7, max_tokens: int = 32000) -> Dict[str, Any]:
@@ -219,6 +248,31 @@ class DoubaoModel(BaseModel):
         except Exception as e:
             print(f"Doubao生成内容失败: {e}")
             return f"生成失败: {str(e)}"
+
+    def stream_generate_content(self, prompt: str, temperature: float = 0.7, max_tokens: int = 32000):
+        try:
+            response = self.client.chat.completions.create(
+                model=self.model_name,
+                messages=[
+                    {"role": "user", "content": prompt}
+                ],
+                temperature=temperature,
+                max_tokens=max_tokens,
+                stream=True
+            )
+            for chunk in response:
+                try:
+                    choice = chunk.choices[0]
+                    delta = getattr(choice, "delta", None) or choice.get("delta")
+                    if delta:
+                        if (hasattr(delta, "content") and delta.content) or (isinstance(delta, dict) and delta.get("content")):
+                            text = delta.content if hasattr(delta, "content") else delta.get("content")
+                            if text:
+                                yield text
+                except Exception:
+                    continue
+        except Exception as e:
+            yield ""
     
     @monitor_model_call('model_name') if PROMETHEUS_AVAILABLE else lambda func: func
     def generate_content_with_tools(self, contents: List[Dict], tools: List[Dict], temperature: int = 0.7, max_tokens: int = 32000) -> Dict[str, Any]:
@@ -357,6 +411,31 @@ class QwenModel(BaseModel):
         except Exception as e:
             print(f"Qwen生成内容失败: {e}")
             return f"生成失败: {str(e)}"
+
+    def stream_generate_content(self, prompt: str, temperature: float = 0.7, max_tokens: int = 32768):
+        try:
+            response = self.client.chat.completions.create(
+                model=self.model_name,
+                messages=[
+                    {"role": "user", "content": prompt}
+                ],
+                temperature=temperature,
+                max_tokens=max_tokens,
+                stream=True
+            )
+            for chunk in response:
+                try:
+                    choice = chunk.choices[0]
+                    delta = getattr(choice, "delta", None) or choice.get("delta")
+                    if delta:
+                        if (hasattr(delta, "content") and delta.content) or (isinstance(delta, dict) and delta.get("content")):
+                            text = delta.content if hasattr(delta, "content") else delta.get("content")
+                            if text:
+                                yield text
+                except Exception:
+                    continue
+        except Exception as e:
+            yield ""
     
     @monitor_model_call('model_name') if PROMETHEUS_AVAILABLE else lambda func: func
     def generate_content_with_tools(self, contents: List[Dict], tools: List[Dict], temperature: int = 0.7, max_tokens: int = 32768) -> Dict[str, Any]:

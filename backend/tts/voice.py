@@ -160,6 +160,22 @@ def process_broadcast_to_speech(broadcast_file_path, output_dir=os.path.join('da
     except Exception as e:
         raise e
 
+def script_to_final_audio(script_path, voice_name='Cherry'):
+    from backend.tts.voice import text_file_to_speech
+    from backend.audio.pcmtomp3 import pcm_to_wav
+    pcm_path = text_file_to_speech(script_path, voice_name=voice_name)
+    if not os.path.isabs(pcm_path):
+        pcm_path = os.path.abspath(pcm_path)
+    wav_path = pcm_path.replace('.pcm', '.wav')
+    try:
+        pcm_to_wav(pcm_path, wav_path, sample_rate=24000, bit_depth=16, channels=1)
+        final_audio = wav_path
+    except Exception:
+        final_audio = pcm_path
+    if not os.path.isabs(script_path):
+        script_path = os.path.abspath(script_path)
+    return final_audio, script_path
+
 if __name__ == '__main__':
     os.makedirs('logs', exist_ok=True)
     broadcast_files = ['broadcast_text.txt', 'broadcast_script.txt']

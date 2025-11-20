@@ -5,6 +5,7 @@ from backend.db.model_manager import model_manager
 class PodcastAgent:
     def __init__(self, model_name: str):
         self.model = model_manager.get_model(model_name)
+        print(f"播客代理初始化，模型: {model_name}")
 
     def generate_broadcast(self, prompt: str, language: str, filename_prefix: str):
         ts = time.strftime("%Y%m%d_%H%M%S")
@@ -15,3 +16,24 @@ class PodcastAgent:
         with open(out_path, "w", encoding="utf-8") as f:
             f.write(text)
         return out_path
+
+    def stream_broadcast_tokens(self, prompt: str):
+        print(f"开始流式生成内容，提示: {prompt}")
+        result = self.model.stream_generate_content(prompt, temperature=0.7)
+        print(f"模型流式生成器: {result}")
+        for tok in result:
+            if tok:
+                print(f"生成token: {repr(tok)}")
+                yield tok
+        print("流式生成完成")
+
+def get_agent_and_voice(chosen_type: str, model_name: str, audience_age: int | None = None):
+    if chosen_type == "jokes":
+        from backend.agents.jokes_agent import JokesAgent
+        return JokesAgent(model_name), "Cherry", "jokes"
+    elif chosen_type == "bedtime":
+        from backend.agents.bedtime_agent import BedtimeAgent
+        return BedtimeAgent(model_name), "Cherry", "bedtime"
+    else:
+        from backend.agents.science_agent import ScienceAgent
+        return ScienceAgent(model_name), "Ethan", "science"

@@ -65,6 +65,7 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["Access-Control-Allow-Origin", "Access-Control-Allow-Credentials"]
 )
 
 # 数据模型定义
@@ -184,10 +185,14 @@ async def chat_stream(message: str, type: str = "general", session_id: Optional[
         contents = chat_memory.get_conversation_history()
         model = model_manager.get_model(MODEL_NAME)
         print(f"已获取模型: {MODEL_NAME}")
-        def event_iter():
+        
+        # 立即发送一个初始响应，确保连接建立
+        async def event_iter():
+            # 发送初始连接确认事件
+            yield "data: " + json.dumps({"type": "status", "text": "连接已建立，正在处理您的请求..."}) + "\n\n"
+            
             full = ""
             print("开始流式响应")
-            yield "data: " + json.dumps({"type": "status", "text": "正在连接模型...", "session_id": sid}) + "\n\n"
             tool_name = None
             tool_args_buf = ""
             sent_start_status = False
@@ -202,9 +207,15 @@ async def chat_stream(message: str, type: str = "general", session_id: Optional[
                     chosen_type = "science"
             except Exception:
                 pass
+            
+            print(f"选择的类型: {chosen_type}")
+            
             try:
                 print("开始流式生成内容")
-                for ev in model.stream_generate_with_tools(contents, tools):
+                stream_result = model.stream_generate_with_tools(contents, tools)
+                print(f"模型流生成器: {stream_result}")
+                
+                for ev in stream_result:
                     if not ev:
                         continue
                     print(f"收到事件: {ev}")
@@ -212,12 +223,17 @@ async def chat_stream(message: str, type: str = "general", session_id: Optional[
                         if ev.get("type") == "token" and ev.get("text"):
                             text = ev.get("text")
                             full += text
-                            yield "data: " + json.dumps({"type": "token", "text": text, "session_id": sid}) + "\n\n"
+                            # 确保每次发送完整的事件
+                            event_data = json.dumps({"type": "token", "text": text, "session_id": sid})
+                            print(f"发送token事件: {event_data}")
+                            yield f"data: {event_data}\n\n"
                         elif ev.get("type") == "tool_delta":
                             if not sent_start_status:
                                 sent_start_status = True
                                 status_msg = "正在处理您的请求..."
-                                yield "data: " + json.dumps({"type": "token", "text": status_msg, "session_id": sid}) + "\n\n"
+                                event_data = json.dumps({"type": "status", "text": status_msg, "session_id": sid})
+                                print(f"发送status事件: {event_data}")
+                                yield f"data: {event_data}\n\n"
                             if ev.get("name"):
                                 tool_name = ev.get("name")
                             if ev.get("arguments"):
@@ -236,7 +252,9 @@ async def chat_stream(message: str, type: str = "general", session_id: Optional[
                                 func_args["type"] = chosen_type if chosen_type in ["news","jokes","bedtime","science"] else "science"
                             if "language" not in func_args:
                                 func_args["language"] = "chinese"
-                            yield "data: " + json.dumps({"type": "status", "text": "正在生成播客脚本..."}) + "\n\n"
+                            event_data = json.dumps({"type": "status", "text": "正在生成播客脚本..."})
+                            print(f"发送status事件: {event_data}")
+                            yield f"data: {event_data}\n\n"
                             try:
                                 if func_args.get("type") == "news":
                                     from backend.apps.pipeline import PodcastPipeline
@@ -248,63 +266,103 @@ async def chat_stream(message: str, type: str = "general", session_id: Optional[
                                     audio = result.get("final_audio")
                                     script = result.get("broadcast_file")
                                 else:
-                                    from backend.agents.jokes_agent import JokesAgent
-                                    from backend.agents.bedtime_agent import BedtimeAgent
-                                    from backend.agents.science_agent import ScienceAgent
-                                    from backend.tts.voice import text_file_to_speech
-                                    from backend.audio.pcmtomp3 import pcm_to_wav
+                                    from backend.agents.base import get_agent_and_voice
+                                    from backend.tts.voice import script_to_final_audio
                                     chosen = func_args.get("type")
                                     topic = func_args.get("topic")
                                     language = func_args.get("language","chinese")
-                                    if chosen == "jokes":
-                                        agent = JokesAgent(MODEL_NAME)
-                                        script_path = agent.run(topic, language)
-                                        voice_name = "Cherry"
-                                    elif chosen == "bedtime":
-                                        agent = BedtimeAgent(MODEL_NAME)
-                                        script_path = agent.run(topic, language)
-                                        voice_name = "Cherry"
+                                    print(f"创建{chosen}代理，主题: {topic}, 语言: {language}")
+                                    agent, voice_name, filename_prefix = get_agent_and_voice(chosen, MODEL_NAME)
+                                    if chosen == "bedtime":
+                                        gen = agent.run_streaming(topic, language, func_args.get("audience_age"))
                                     else:
-                                        agent = ScienceAgent(MODEL_NAME)
-                                        script_path = agent.run(topic, language)
-                                        voice_name = "Ethan"
-                                    yield "data: " + json.dumps({"type": "status", "text": "正在合成语音..."}) + "\n\n"
-                                    pcm_path = text_file_to_speech(script_path, voice_name=voice_name)
-                                    if not os.path.isabs(pcm_path):
-                                        pcm_path = os.path.abspath(pcm_path)
-                                    wav_path = pcm_path.replace(".pcm", ".wav")
-                                    try:
-                                        pcm_to_wav(pcm_path, wav_path, sample_rate=24000, bit_depth=16, channels=1)
-                                        audio = wav_path
-                                    except Exception:
-                                        audio = pcm_path
-                                    if not os.path.isabs(script_path):
-                                        script = os.path.abspath(script_path)
-                                    else:
-                                        script = script_path
-                                yield "data: " + json.dumps({"type": "result", "audio": audio, "script": script}) + "\n\n"
+                                        gen = agent.run_streaming(topic, language)
+                                    script_text = ""
+                                    print(f"开始流式生成{chosen}内容")
+                                    for tok in gen:
+                                        if tok:
+                                            print(f"脚本流式token: {str(tok)[:100]}")
+                                            script_text += tok
+                                            # 确保每次发送完整的事件
+                                            event_data = json.dumps({"type": "token", "text": tok, "session_id": sid})
+                                            print(f"发送token事件: {event_data}")
+                                            yield f"data: {event_data}\n\n"
+                                    print(f"{chosen}内容生成完成，长度: {len(script_text)}")
+                                    ts = time.strftime("%Y%m%d_%H%M%S")
+                                    out_dir = os.path.join("data", "output", "text")
+                                    os.makedirs(out_dir, exist_ok=True)
+                                    script_path = os.path.join(out_dir, f"{ts}_{filename_prefix}_broadcast_script.txt")
+                                    with open(script_path, "w", encoding="utf-8") as f:
+                                        f.write(script_text.strip())
+                                    event_data = json.dumps({"type": "status", "text": "正在合成语音..."})
+                                    print(f"发送status事件: {event_data}")
+                                    yield f"data: {event_data}\n\n"
+                                    final_audio, abs_script = script_to_final_audio(script_path, voice_name=voice_name)
+                                    audio = final_audio
+                                    script = abs_script
+                                event_data = json.dumps({"type": "result", "audio": audio, "script": script})
+                                print(f"发送result事件: {event_data}")
+                                yield f"data: {event_data}\n\n"
                             except Exception as e:
-                                yield "data: " + json.dumps({"type": "error", "error": str(e)}) + "\n\n"
+                                event_data = json.dumps({"type": "error", "error": str(e)})
+                                print(f"发送error事件: {event_data}")
+                                yield f"data: {event_data}\n\n"
+                            # 工具调用完成，发送工具完成信号（不是整个流完成）
+                            event_data = json.dumps({"type": "tool_done", "session_id": sid})
+                            print(f"发送tool_done事件: {event_data}")
+                            yield f"data: {event_data}\n\n"
+                            # 重置工具缓冲区，继续监听模型的后续输出
+                            tool_name = None
+                            tool_args_buf = ""
+                            sent_start_status = False
+                            # 不要 return，否则会关闭整个流；继续处理后续事件
+                            continue
                     elif isinstance(ev, str):
                         full += ev
-                        yield "data: " + json.dumps({"type": "token", "text": ev, "session_id": sid}) + "\n\n"
+                        # 确保每次发送完整的事件
+                        event_data = json.dumps({"type": "token", "text": ev, "session_id": sid})
+                        print(f"发送token事件: {event_data}")
+                        yield f"data: {event_data}\n\n"
                 chat_memory.add_message("assistant", full)
-                yield "data: " + json.dumps({"type": "done", "session_id": sid}) + "\n\n"
+                event_data = json.dumps({"type": "done", "session_id": sid})
+                print(f"发送done事件: {event_data}")
+                yield f"data: {event_data}\n\n"
             except Exception as e:
                 print(f"流式生成过程中出错: {e}")
-                yield "data: " + json.dumps({"type": "error", "error": str(e)}) + "\n\n"
+                import traceback
+                traceback.print_exc()
+                event_data = json.dumps({"type": "error", "error": str(e)})
+                print(f"发送error事件: {event_data}")
+                yield f"data: {event_data}\n\n"
+        
+        # 添加一个小的延迟，确保初始响应被发送
+        import asyncio
+        async def delayed_event_iter():
+            # 立即发送初始事件
+            yield "data: " + json.dumps({"type": "status", "text": "连接已建立，正在处理您的请求..."}) + "\n\n"
+            # 等待一小段时间确保连接建立
+            await asyncio.sleep(0.1)
+            # 然后开始实际的事件流
+            async for event in event_iter():
+                yield event
+                
         return StreamingResponse(
-            event_iter(), 
+            delayed_event_iter(), 
             media_type="text/event-stream",
             headers={
                 "Cache-Control": "no-cache",
                 "Connection": "keep-alive",
                 "Access-Control-Allow-Origin": "*",
-                "Access-Control-Allow-Headers": "*",
+                "Access-Control-Allow-Credentials": "true",
+                "Access-Control-Allow-Headers": "Accept, Content-Type",
+                "Access-Control-Allow-Methods": "GET, OPTIONS",
+                "X-Accel-Buffering": "no",
             }
         )
     except Exception as e:
         print(f"处理流式聊天请求失败: {e}")
+        import traceback
+        traceback.print_exc()
         raise HTTPException(status_code=500, detail=f"处理流式聊天请求失败: {str(e)}")
 
 @app.get("/api/chat/history")
@@ -477,43 +535,22 @@ async def process_podcast_generation(podcast_id: str, topic: str, podcast_type: 
                     "file_path": result.get("final_audio")
                 }
         else:
-            # 使用专门的Agent生成其他类型播客
-            from backend.agents.jokes_agent import JokesAgent
-            from backend.agents.bedtime_agent import BedtimeAgent
-            from backend.agents.science_agent import ScienceAgent
-            from backend.tts.voice import text_file_to_speech
-            from backend.audio.pcmtomp3 import pcm_to_wav
+            from backend.agents.base import get_agent_and_voice
+            from backend.tts.voice import script_to_final_audio
             
             # 更新进度
             podcasts_db[podcast_id]["progress"] = 30
             
-            # 选择合适的Agent
-            if podcast_type == "jokes":
-                agent = JokesAgent(MODEL_NAME)
-                script_path = agent.run(topic, language)
-                voice_name = "Cherry"
-            elif podcast_type == "bedtime":
-                agent = BedtimeAgent(MODEL_NAME)
+            agent, voice_name, _ = get_agent_and_voice(podcast_type, MODEL_NAME, audience_age)
+            if podcast_type == "bedtime":
                 script_path = agent.run(topic, language, audience_age)
-                voice_name = "Cherry"
-            else:  # science
-                agent = ScienceAgent(MODEL_NAME)
+            else:
                 script_path = agent.run(topic, language)
-                voice_name = "Ethan"
             
             # 更新进度
             podcasts_db[podcast_id]["progress"] = 60
             
-            # 生成语音
-            pcm_path = text_file_to_speech(script_path, voice_name=voice_name)
-            
-            # 转换为WAV
-            wav_path = pcm_path.replace(".pcm", ".wav")
-            try:
-                pcm_to_wav(pcm_path, wav_path, sample_rate=24000, bit_depth=16, channels=1)
-                final_audio = wav_path
-            except Exception:
-                final_audio = pcm_path
+            final_audio, script_path = script_to_final_audio(script_path, voice_name=voice_name)
             
             # 更新播客记录
             podcasts_db[podcast_id].update({
@@ -856,6 +893,19 @@ async def view_script(path: str):
         return HTMLResponse(content=html_content)
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"读取脚本文件失败: {str(e)}")
+
+# 添加一个OPTIONS路由来处理预检请求
+@app.options("/api/chat/stream")
+async def chat_stream_options():
+    return JSONResponse(
+        content={"message": "OK"},
+        headers={
+            "Access-Control-Allow-Origin": "*",
+            "Access-Control-Allow-Methods": "GET, OPTIONS",
+            "Access-Control-Allow-Headers": "Accept, Content-Type",
+            "Access-Control-Allow-Credentials": "true",
+        }
+    )
 
 # 启动服务器
 if __name__ == "__main__":
