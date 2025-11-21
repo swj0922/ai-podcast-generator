@@ -8,7 +8,6 @@ import {
   Typography, 
   Divider, 
   Space, 
-  Select,
   Tag,
   message,
   Spin,
@@ -30,14 +29,12 @@ const API_BASE = process.env.REACT_APP_API_BASE || (window.location.port === '30
 const apiUrl = (path) => (API_BASE ? `${API_BASE}${path}` : path);
 
 const { TextArea } = Input;
-const { Option } = Select;
 const { Text } = Typography;
 
 const ChatInterface = () => {
   const [messages, setMessages] = useState([]);
   const [inputValue, setInputValue] = useState('');
   const [loading, setLoading] = useState(false);
-  const [chatType, setChatType] = useState('general');
   const [chatHistory, setChatHistory] = useState([]);
   const [historyLoading, setHistoryLoading] = useState(false);
   const messagesEndRef = useRef(null);
@@ -111,7 +108,7 @@ const ChatInterface = () => {
     try {
       const aiKey = Date.now() + 1;
       setMessages(prev => [...prev, { key: aiKey, type: 'ai', content: '', timestamp: new Date().toLocaleTimeString() }]);
-      const url = apiUrl(`/api/chat/stream?message=${encodeURIComponent(currentInput)}&type=${encodeURIComponent(chatType)}`);
+      const url = apiUrl(`/api/chat/stream?message=${encodeURIComponent(currentInput)}`);
       console.log('Connecting to EventSource:', url);
 
       let accumulatedContent = '';
@@ -203,7 +200,7 @@ const ChatInterface = () => {
     const welcomeMessage = {
       key: 0,
       type: 'ai',
-      content: '您好！我是播客制作系统的AI助手。我可以帮助您生成各种类型的播客内容，包括科普、睡前故事和笑话。请选择聊天类型，然后告诉我您的需求。',
+      content: '您好！我是播客制作系统的AI助手。聊天界面已使用通用对话，直接输入您的问题或需求即可。',
       timestamp: new Date().toLocaleTimeString(),
     };
     setMessages([welcomeMessage]);
@@ -234,19 +231,7 @@ const ChatInterface = () => {
       <Row gutter={16} style={{ height: '100%' }}>
         <Col span={6}>
           <Card title="聊天历史" style={{ height: '100%' }}>
-            <div style={{ marginBottom: 16 }}>
-              <Select
-                style={{ width: '100%' }}
-                placeholder="选择聊天类型"
-                value={chatType}
-                onChange={setChatType}
-              >
-                <Option value="general">通用对话</Option>
-                <Option value="science">科普内容</Option>
-                <Option value="bedtime">睡前故事</Option>
-                <Option value="jokes">笑话内容</Option>
-              </Select>
-            </div>
+            
             <Divider />
             <Spin spinning={historyLoading}>
               <List
@@ -282,9 +267,7 @@ const ChatInterface = () => {
               <Space>
                 <RobotOutlined />
                 <span>AI助手</span>
-                <Tag color={chatType === 'science' ? 'blue' : chatType === 'bedtime' ? 'purple' : chatType === 'jokes' ? 'orange' : 'default'}>
-                  {chatType === 'science' ? '科普' : chatType === 'bedtime' ? '睡前故事' : chatType === 'jokes' ? '笑话' : '通用'}
-                </Tag>
+                <Tag>通用</Tag>
               </Space>
             }
             style={{ height: '100%', display: 'flex', flexDirection: 'column' }}
