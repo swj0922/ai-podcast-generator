@@ -21,6 +21,8 @@ from fastapi.responses import FileResponse, JSONResponse, HTMLResponse, Streamin
 import hashlib
 from pydantic import BaseModel, Field
 import uvicorn
+import mysql.connector
+from mysql.connector import Error
 
 # 添加项目根目录到系统路径
 project_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -906,6 +908,190 @@ async def chat_stream_options():
             "Access-Control-Allow-Credentials": "true",
         }
     )
+
+class DBConfig(BaseModel):
+    host: str | None = None
+    port: int | None = None
+    user: str | None = None
+    password: str | None = None
+    database: str | None = None
+
+def _get_db_config(cfg: DBConfig | None = None):
+    return {
+        "host": (cfg.host if cfg and cfg.host else os.getenv("DB_HOST", "localhost")),
+        "port": int(cfg.port if cfg and cfg.port else os.getenv("DB_PORT", 3306)),
+        "user": (cfg.user if cfg and cfg.user else os.getenv("DB_USER", "root")),
+        "password": (cfg.password if cfg and cfg.password else os.getenv("DB_PASSWORD", "")),
+        "database": (cfg.database if cfg and cfg.database else os.getenv("DB_NAME", "")),
+    }
+
+def _env_path():
+    return os.path.join(project_root, ".env")
+
+def _write_env_vars(new_vars: Dict[str, Any]):
+    try:
+        env_file = _env_path()
+        existing = {}
+        if os.path.exists(env_file):
+            with open(env_file, "r", encoding="utf-8") as f:
+                for line in f.readlines():
+                    s = line.strip()
+                    if not s or s.startswith("#") or "=" not in s:
+                        continue
+                    k, v = s.split("=", 1)
+                    existing[k.strip()] = v.strip()
+        for k, v in new_vars.items():
+            if v is None:
+                continue
+            if isinstance(v, str):
+                if (not v.startswith("\"") and not v.startswith("'")):
+                    v_out = f"'{v}'"
+                else:
+                    v_out = v
+            else:
+                v_out = str(v)
+            existing[k] = v_out
+            os.environ[k] = str(v)
+        lines = []
+        # Preserve comments by rewriting from existing map; comments are not preserved
+        for k, v in existing.items():
+            lines.append(f"{k}={v}\n")
+        with open(env_file, "w", encoding="utf-8") as f:
+            f.writelines(lines)
+        try:
+            load_dotenv(dotenv_path=env_file, override=True)
+        except Exception:
+            pass
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"更新环境变量失败: {e}")
+
+@app.post("/api/database/connect")
+async def database_connect(cfg: DBConfig | None = None):
+    try:
+        config = _get_db_config(cfg)
+        conn = mysql.connector.connect(**config)
+        cur = conn.cursor()
+        cur.execute("SHOW TABLES")
+        tables = [r[0] for r in cur.fetchall()]
+        cur.close()
+        conn.close()
+        sanitized = {**config, "password": None}
+        return {"connected": True, "tables": tables, "config": sanitized}
+    except Error as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+@app.get("/api/database/tables")
+async def list_tables():
+    try:
+        config = _get_db_config()
+        conn = mysql.connector.connect(**config)
+        cur = conn.cursor()
+        cur.execute("SHOW TABLES")
+        tables = [r[0] for r in cur.fetchall()]
+        cur.close()
+        conn.close()
+        return {"tables": tables}
+    except Error as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+@app.get("/api/database/tables/{table_name}")
+async def get_table_data(table_name: str, limit: int = 100):
+    try:
+        config = _get_db_config()
+        conn = mysql.connector.connect(**config)
+        cur = conn.cursor()
+        cur.execute(f"DESCRIBE `{table_name}`")
+        schema_rows = cur.fetchall()
+        schema = [
+            {
+                "Field": r[0],
+                "Type": r[1],
+                "Null": r[2],
+                "Key": r[3],
+                "Default": r[4],
+                "Extra": r[5],
+            }
+            for r in schema_rows
+        ]
+        cur.execute(f"SELECT * FROM `{table_name}` LIMIT %s", (limit,))
+        rows = cur.fetchall()
+        columns = [d[0] for d in cur.description]
+        data = [dict(zip(columns, r)) for r in rows]
+        cur.close()
+        conn.close()
+        return {"schema": schema, "data": data}
+    except Error as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+class QueryRequest(BaseModel):
+    query: str
+
+@app.post("/api/database/query")
+async def execute_query(req: QueryRequest):
+    q = (req.query or "").strip()
+    if not q:
+        raise HTTPException(status_code=400, detail="查询语句不能为空")
+    if not q.lower().startswith("select"):
+        raise HTTPException(status_code=400, detail="仅允许执行SELECT查询")
+    try:
+        config = _get_db_config()
+        conn = mysql.connector.connect(**config)
+        cur = conn.cursor()
+        cur.execute(q)
+        rows = cur.fetchall()
+        columns = [d[0] for d in cur.description]
+        data = [dict(zip(columns, r)) for r in rows]
+        cur.close()
+        conn.close()
+        return {"data": data}
+    except Error as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+@app.get("/api/settings")
+async def get_settings():
+    try:
+        db = _get_db_config()
+        return {
+            "database": {
+                "host": db["host"],
+                "port": db["port"],
+                "username": db["user"],
+                "password": "",
+                "database": db["database"],
+            }
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"获取设置失败: {e}")
+
+class SaveDatabaseSettings(BaseModel):
+    host: str
+    port: int
+    username: str
+    password: str | None = None
+    database: str
+
+@app.post("/api/settings/database")
+async def save_database_settings(payload: SaveDatabaseSettings):
+    try:
+        to_write = {
+            "DB_HOST": payload.host,
+            "DB_PORT": payload.port,
+            "DB_USER": payload.username,
+            "DB_PASSWORD": payload.password or "",
+            "DB_NAME": payload.database,
+        }
+        _write_env_vars(to_write)
+        cfg = _get_db_config(DBConfig(host=payload.host, port=payload.port, user=payload.username, password=payload.password or "", database=payload.database))
+        try:
+            conn = mysql.connector.connect(**cfg)
+            conn.close()
+            return {"success": True, "message": "数据库设置已保存并验证连接成功"}
+        except Error as e:
+            return {"success": True, "message": f"数据库设置已保存，但连接验证失败: {str(e)}"}
+    except HTTPException as he:
+        raise he
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"保存数据库设置失败: {e}")
 
 # 启动服务器
 if __name__ == "__main__":

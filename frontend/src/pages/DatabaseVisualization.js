@@ -1,239 +1,131 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { 
   Card, 
-  Table, 
   Button, 
-  Input, 
-  Select, 
-  Space, 
-  Tabs, 
-  Form, 
-  message, 
-  Row,
-  Col,
-  Divider
+  message
 } from 'antd';
 import { 
-  DatabaseOutlined, 
-  ReloadOutlined, 
-  SearchOutlined,
-  BarChartOutlined,
-  LineChartOutlined,
-  PieChartOutlined,
-  DotChartOutlined,
-  TableOutlined
+  DatabaseOutlined
 } from '@ant-design/icons';
 import ReactECharts from 'echarts-for-react';
+import axios from 'axios';
 
-const { Option } = Select;
-const { TextArea } = Input;
-const { TabPane } = Tabs;
+ 
 
 const DatabaseVisualization = () => {
   const [loading, setLoading] = useState(false);
   const [connected, setConnected] = useState(false);
-  const [tables, setTables] = useState([]);
   const [selectedTable, setSelectedTable] = useState('');
   const [tableData, setTableData] = useState([]);
-  const [tableSchema, setTableSchema] = useState([]);
-  const [queryResult, setQueryResult] = useState([]);
-  const [chartType, setChartType] = useState('table');
-  const [xAxis, setXAxis] = useState('');
-  const [yAxis, setYAxis] = useState('');
-  const [query, setQuery] = useState('');
-  const [dataLimit, setDataLimit] = useState(100);
-
+  
   // 连接数据库
   const connectDatabase = async () => {
     setLoading(true);
     try {
-      // 这里应该调用实际的API
-      // const response = await axios.post('/api/database/connect');
-      
-      // 模拟连接
-      setTimeout(() => {
-        setConnected(true);
-        message.success('数据库连接成功');
-        // 模拟表列表
-        setTables(['podcasts', 'audio_files', 'chat_history', 'model_usage', 'system_logs']);
-        setLoading(false);
-      }, 1000);
+      const response = await axios.post('/api/database/connect');
+      const tables = response.data?.tables || [];
+      setConnected(true);
+      const preferred = tables.includes('model_usage_logs') ? 'model_usage_logs' : (tables[0] || '');
+      setSelectedTable(preferred);
+      message.success('数据库连接成功');
+      setLoading(false);
     } catch (error) {
       message.error('数据库连接失败');
       setLoading(false);
     }
   };
 
-  // 获取表数据
-  const fetchTableData = async (tableName) => {
+  const fetchTableData = useCallback(async (tableName) => {
     if (!tableName) return;
-    
     setLoading(true);
     try {
-      // 这里应该调用实际的API
-      // const response = await axios.get(`/api/database/tables/${tableName}?limit=${dataLimit}`);
-      
-      // 模拟数据
-      setTimeout(() => {
-        // 模拟表结构
-        const schema = [
-          { Field: 'id', Type: 'int(11)', Null: 'NO', Key: 'PRI', Default: null, Extra: 'auto_increment' },
-          { Field: 'title', Type: 'varchar(255)', Null: 'NO', Key: '', Default: null, Extra: '' },
-          { Field: 'content', Type: 'text', Null: 'YES', Key: '', Default: null, Extra: '' },
-          { Field: 'created_at', Type: 'datetime', Null: 'NO', Key: '', Default: 'CURRENT_TIMESTAMP', Extra: '' },
-        ];
-        setTableSchema(schema);
-        
-        // 模拟表数据
-        const data = [];
-        for (let i = 1; i <= Math.min(dataLimit, 20); i++) {
-          data.push({
-            key: i,
-            id: i,
-            title: `播客标题 ${i}`,
-            content: `这是播客内容 ${i} 的摘要...`,
-            created_at: `2023-11-${String(i).padStart(2, '0')} 12:${String(i).padStart(2, '0')}:00`,
-          });
-        }
-        setTableData(data);
-        setLoading(false);
-      }, 800);
+      const response = await axios.get(`/api/database/tables/${tableName}`, { params: { limit: 100 } });
+      const rows = response.data?.data || [];
+      const data = rows.map((row, idx) => ({ key: idx + 1, ...row }));
+      setTableData(data);
+      setLoading(false);
     } catch (error) {
       message.error('获取表数据失败');
       setLoading(false);
     }
-  };
+  }, []);
 
-  // 执行自定义查询
-  const executeQuery = async () => {
-    if (!query.trim()) {
-      message.warning('请输入SQL查询语句');
-      return;
+  const buildOption = () => {
+    if (!selectedTable || tableData.length === 0) {
+      return {
+        title: { text: '暂无数据' },
+        xAxis: { type: 'category', data: [] },
+        yAxis: { type: 'value' },
+        series: []
+      };
     }
-    
-    setLoading(true);
-    try {
-      // 这里应该调用实际的API
-      // const response = await axios.post('/api/database/query', { query });
-      
-      // 模拟查询结果
-      setTimeout(() => {
-        const result = [
-          { key: '1', id: 1, name: '播客1', count: 25 },
-          { key: '2', id: 2, name: '播客2', count: 18 },
-          { key: '3', id: 3, name: '播客3', count: 32 },
-        ];
-        setQueryResult(result);
-        message.success('查询执行成功');
-        setLoading(false);
-      }, 1000);
-    } catch (error) {
-      message.error('查询执行失败');
-      setLoading(false);
-    }
-  };
+    const data = tableData;
+    const models = {};
+    data.forEach(r => {
+      const m = r.model_name || '未知模型';
+      models[m] = models[m] || { count: 0, durationSum: 0, prompt: 0, completion: 0, total: 0 };
+      models[m].count += 1;
+      const d = Number(r.duration_s) || 0;
+      models[m].durationSum += d;
+      models[m].prompt += Number(r.prompt_tokens || 0);
+      models[m].completion += Number(r.completion_tokens || 0);
+      models[m].total += Number(r.total_tokens || 0);
+    });
+    const modelNamesAll = Object.keys(models);
+    const topModelNames = modelNamesAll
+      .sort((a, b) => models[b].count - models[a].count)
+      .slice(0, 10);
+    const usageCounts = topModelNames.map(m => models[m].count);
+    const avgDurations = topModelNames.map(m => {
+      const info = models[m];
+      return info.count > 0 ? +(info.durationSum / info.count).toFixed(2) : 0;
+    });
+    const promptTotals = topModelNames.map(m => models[m].prompt);
+    const completionTotals = topModelNames.map(m => models[m].completion);
+    const totalTotals = topModelNames.map(m => models[m].total);
 
-  // 表格列定义
-  const tableColumns = tableSchema.map(col => ({
-    title: col.Field,
-    dataIndex: col.Field,
-    key: col.Field,
-    ellipsis: true,
-  }));
-
-  // 查询结果列定义
-  const queryColumns = queryResult.length > 0 
-    ? Object.keys(queryResult[0]).filter(key => key !== 'key').map(key => ({
-        title: key,
-        dataIndex: key,
-        key: key,
-        ellipsis: true,
-      }))
-    : [];
-
-  // 获取数值列
-  const numericColumns = tableData.length > 0 
-    ? Object.keys(tableData[0]).filter(key => 
-        key !== 'key' && typeof tableData[0][key] === 'number'
-      )
-    : [];
-
-  // 获取所有列
-  const allColumns = tableData.length > 0 
-    ? Object.keys(tableData[0]).filter(key => key !== 'key')
-    : [];
-
-  // 图表配置
-  const getChartOption = () => {
-    if (!tableData.length || !xAxis || !yAxis) return {};
-
-    const data = tableData.map(item => ({
-      name: item[xAxis],
-      value: item[yAxis],
-    }));
-
-    switch (chartType) {
-      case 'bar':
-        return {
-          title: { text: `${selectedTable} - ${xAxis} vs ${yAxis}` },
+    return {
+      charts: {
+        usage: {
+          title: { text: '模型使用情况（请求次数）' },
           tooltip: { trigger: 'axis' },
-          xAxis: { type: 'category', data: data.map(item => item.name) },
+          xAxis: { type: 'category', data: topModelNames },
           yAxis: { type: 'value' },
-          series: [{ name: yAxis, type: 'bar', data: data.map(item => item.value) }],
-        };
-      case 'line':
-        return {
-          title: { text: `${selectedTable} - ${xAxis} vs ${yAxis}` },
+          series: [{ name: '请求次数', type: 'bar', data: usageCounts }]
+        },
+        duration: {
+          title: { text: '模型响应时间（平均秒）' },
           tooltip: { trigger: 'axis' },
-          xAxis: { type: 'category', data: data.map(item => item.name) },
+          xAxis: { type: 'category', data: topModelNames },
           yAxis: { type: 'value' },
-          series: [{ name: yAxis, type: 'line', data: data.map(item => item.value) }],
-        };
-      case 'pie':
-        return {
-          title: { text: `${selectedTable} - ${xAxis} 分布` },
-          tooltip: { trigger: 'item' },
-          legend: { orient: 'vertical', left: 'left' },
-          series: [
-            {
-              name: xAxis,
-              type: 'pie',
-              radius: '50%',
-              data: data,
-              emphasis: {
-                itemStyle: {
-                  shadowBlur: 10,
-                  shadowOffsetX: 0,
-                  shadowColor: 'rgba(0, 0, 0, 0.5)',
-                },
-              },
-            },
-          ],
-        };
-      case 'scatter':
-        return {
-          title: { text: `${selectedTable} - ${xAxis} vs ${yAxis}` },
-          xAxis: { type: 'value' },
+          series: [{ name: '平均响应时间', type: 'bar', data: avgDurations }]
+        },
+        tokens: {
+          title: { text: 'Token 使用（按模型）' },
+          tooltip: { trigger: 'axis' },
+          legend: { data: ['prompt_tokens', 'completion_tokens', 'total_tokens'] },
+          xAxis: { type: 'category', data: topModelNames },
           yAxis: { type: 'value' },
           series: [
-            {
-              symbolSize: 20,
-              data: data.map(item => [item.name, item.value]),
-              type: 'scatter',
-            },
-          ],
-        };
-      default:
-        return {};
-    }
+            { name: 'prompt_tokens', type: 'bar', data: promptTotals },
+            { name: 'completion_tokens', type: 'bar', data: completionTotals },
+            { name: 'total_tokens', type: 'bar', data: totalTotals },
+          ]
+        }
+      }
+    };
   };
 
-  // 当选择表变化时，获取表数据
   useEffect(() => {
     if (selectedTable) {
       fetchTableData(selectedTable);
     }
-  }, [selectedTable, dataLimit, fetchTableData]);
+  }, [selectedTable, fetchTableData]);
+
+  const built = buildOption();
+  const usageOption = built.charts ? built.charts.usage : built;
+  const durationOption = built.charts ? built.charts.duration : built;
+  const tokensOption = built.charts ? built.charts.tokens : built;
 
   return (
     <div>
@@ -254,205 +146,25 @@ const DatabaseVisualization = () => {
           <div>
             <p>数据库连接状态: <span style={{ color: 'green' }}>已连接</span></p>
             <p>主机: localhost | 端口: 3306 | 数据库: podcast_db</p>
+            <p>数据表: {selectedTable || '未选择'}</p>
           </div>
         ) : (
           <p>数据库连接状态: <span style={{ color: 'red' }}>未连接</span></p>
         )}
       </Card>
 
-      {connected && (
-        <Card style={{ marginTop: 16 }}>
-          <Tabs defaultActiveKey="1">
-            <TabPane tab="数据浏览" key="1">
-              <Space style={{ marginBottom: 16 }}>
-                <Select
-                  placeholder="选择表"
-                  style={{ width: 200 }}
-                  value={selectedTable}
-                  onChange={setSelectedTable}
-                >
-                  {tables.map(table => (
-                    <Option key={table} value={table}>{table}</Option>
-                  ))}
-                </Select>
-                <Input
-                  type="number"
-                  placeholder="显示行数"
-                  style={{ width: 120 }}
-                  value={dataLimit}
-                  onChange={e => setDataLimit(parseInt(e.target.value) || 100)}
-                  min={10}
-                  max={1000}
-                />
-                <Button 
-                  icon={<ReloadOutlined />} 
-                  onClick={() => fetchTableData(selectedTable)}
-                  disabled={!selectedTable}
-                >
-                  刷新
-                </Button>
-              </Space>
-
-              {selectedTable && (
-                <div>
-                  <Card 
-                    size="small" 
-                    title={`表 '${selectedTable}' 的结构`}
-                    style={{ marginBottom: 16 }}
-                  >
-                    <Table
-                      columns={[
-                        { title: '字段', dataIndex: 'Field', key: 'Field' },
-                        { title: '类型', dataIndex: 'Type', key: 'Type' },
-                        { title: '允许NULL', dataIndex: 'Null', key: 'Null' },
-                        { title: '键', dataIndex: 'Key', key: 'Key' },
-                        { title: '默认值', dataIndex: 'Default', key: 'Default' },
-                        { title: '额外', dataIndex: 'Extra', key: 'Extra' },
-                      ]}
-                      dataSource={tableSchema.map((item, index) => ({ ...item, key: index }))}
-                      pagination={false}
-                      size="small"
-                    />
-                  </Card>
-
-                  <Card 
-                    size="small" 
-                    title={`表 '${selectedTable}' 的数据`}
-                  >
-                    <Table
-                      columns={tableColumns}
-                      dataSource={tableData}
-                      pagination={{ pageSize: 10 }}
-                      scroll={{ x: 'max-content' }}
-                      loading={loading}
-                    />
-                  </Card>
-                </div>
-              )}
-            </TabPane>
-
-            <TabPane tab="数据可视化" key="2">
-              <Space style={{ marginBottom: 16 }}>
-                <Select
-                  placeholder="选择表"
-                  style={{ width: 200 }}
-                  value={selectedTable}
-                  onChange={setSelectedTable}
-                >
-                  {tables.map(table => (
-                    <Option key={table} value={table}>{table}</Option>
-                  ))}
-                </Select>
-                <Select
-                  placeholder="图表类型"
-                  style={{ width: 150 }}
-                  value={chartType}
-                  onChange={setChartType}
-                >
-                  <Option value="table"><TableOutlined /> 表格</Option>
-                  <Option value="bar"><BarChartOutlined /> 柱状图</Option>
-                  <Option value="line"><LineChartOutlined /> 折线图</Option>
-                  <Option value="pie"><PieChartOutlined /> 饼图</Option>
-                  <Option value="scatter"><DotChartOutlined /> 散点图</Option>
-                </Select>
-              </Space>
-
-              {selectedTable && chartType !== 'table' && (
-                <Row gutter={16} style={{ marginBottom: 16 }}>
-                  <Col span={8}>
-                    <Select
-                      placeholder="选择X轴"
-                      style={{ width: '100%' }}
-                      value={xAxis}
-                      onChange={setXAxis}
-                    >
-                      {allColumns.map(col => (
-                        <Option key={col} value={col}>{col}</Option>
-                      ))}
-                    </Select>
-                  </Col>
-                  <Col span={8}>
-                    <Select
-                      placeholder="选择Y轴"
-                      style={{ width: '100%' }}
-                      value={yAxis}
-                      onChange={setYAxis}
-                    >
-                      {numericColumns.map(col => (
-                        <Option key={col} value={col}>{col}</Option>
-                      ))}
-                    </Select>
-                  </Col>
-                </Row>
-              )}
-
-              {selectedTable && (
-                <Card>
-                  {chartType === 'table' ? (
-                    <Table
-                      columns={tableColumns}
-                      dataSource={tableData}
-                      pagination={{ pageSize: 10 }}
-                      scroll={{ x: 'max-content' }}
-                      loading={loading}
-                    />
-                  ) : (
-                    <ReactECharts 
-                      option={getChartOption()} 
-                      style={{ height: 400 }}
-                      loading={loading}
-                    />
-                  )}
-                </Card>
-              )}
-            </TabPane>
-
-            <TabPane tab="自定义查询" key="3">
-              <Form layout="vertical">
-                <Form.Item label="SQL查询语句">
-                  <TextArea
-                    rows={6}
-                    placeholder="输入SQL查询语句..."
-                    value={query}
-                    onChange={e => setQuery(e.target.value)}
-                  />
-                </Form.Item>
-                <Form.Item>
-                  <Button 
-                    type="primary" 
-                    icon={<SearchOutlined />}
-                    onClick={executeQuery}
-                    loading={loading}
-                  >
-                    执行查询
-                  </Button>
-                </Form.Item>
-              </Form>
-
-              <Divider>查询示例</Divider>
-              <div>
-                <code>SELECT * FROM table_name LIMIT 10</code>
-                <br />
-                <code>SELECT COUNT(*) as total FROM table_name</code>
-                <br />
-                <code>SELECT column1, column2 FROM table_name WHERE condition</code>
-                <br />
-                <code>SELECT column1, COUNT(*) FROM table_name GROUP BY column1</code>
-              </div>
-
-              {queryResult.length > 0 && (
-                <Card title="查询结果" style={{ marginTop: 16 }}>
-                  <Table
-                    columns={queryColumns}
-                    dataSource={queryResult}
-                    pagination={{ pageSize: 10 }}
-                    scroll={{ x: 'max-content' }}
-                  />
-                </Card>
-              )}
-            </TabPane>
-          </Tabs>
-        </Card>
+      {connected && selectedTable && (
+        <>
+          <Card style={{ marginTop: 16 }} title="模型使用情况">
+            <ReactECharts option={usageOption} style={{ height: 360 }} />
+          </Card>
+          <Card style={{ marginTop: 16 }} title="模型响应时间（平均秒）">
+            <ReactECharts option={durationOption} style={{ height: 360 }} />
+          </Card>
+          <Card style={{ marginTop: 16 }} title="Token 使用（prompt/completion/total）">
+            <ReactECharts option={tokensOption} style={{ height: 360 }} />
+          </Card>
+        </>
       )}
     </div>
   );

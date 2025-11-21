@@ -25,6 +25,7 @@ import {
   UploadOutlined,
   CloudUploadOutlined
 } from '@ant-design/icons';
+import axios from 'axios';
 
 const { Option } = Select;
 const { TextArea } = Input;
@@ -38,53 +39,44 @@ const Settings = () => {
   const [audioForm] = Form.useForm();
   const [systemForm] = Form.useForm();
 
-  // 获取设置
+  // 获取设置（从后端拉取数据库设置，其余保持默认）
   const fetchSettings = async () => {
     setLoading(true);
     try {
-      // 这里应该调用实际的API
-      // const response = await axios.get('/api/settings');
-      
-      // 模拟设置数据
-      setTimeout(() => {
-        const settings = {
-          database: {
-            host: 'localhost',
-            port: 3306,
-            username: 'root',
-            password: '',
-            database: 'podcast_db',
-          },
-          ai: {
-            apiKey: 'sk-xxxxxxxxxxxxxxxxxxxx',
-            model: 'gpt-3.5-turbo',
-            temperature: 0.7,
-            maxTokens: 1000,
-            provider: 'openai',
-          },
-          audio: {
-            voiceProvider: 'azure',
-            voiceId: 'zh-CN-XiaoxiaoNeural',
-            speed: 1.0,
-            pitch: 0,
-            volume: 1.0,
-            outputFormat: 'mp3',
-          },
-          system: {
-            autoSave: true,
-            theme: 'light',
-            language: 'zh-CN',
-            logLevel: 'info',
-            maxFileSize: 100,
-          }
-        };
-        
-        dbForm.setFieldsValue(settings.database);
-        aiForm.setFieldsValue(settings.ai);
-        audioForm.setFieldsValue(settings.audio);
-        systemForm.setFieldsValue(settings.system);
-        setLoading(false);
-      }, 800);
+      const response = await axios.get('/api/settings');
+      const settings = response.data || {};
+      const db = settings.database || {
+        host: 'localhost',
+        port: 3306,
+        username: 'root',
+        password: '',
+        database: '',
+      };
+      dbForm.setFieldsValue(db);
+      // 其他设置默认值
+      aiForm.setFieldsValue({
+        apiKey: '',
+        model: 'gpt-3.5-turbo',
+        temperature: 0.7,
+        maxTokens: 1000,
+        provider: 'openai',
+      });
+      audioForm.setFieldsValue({
+        voiceProvider: 'azure',
+        voiceId: 'zh-CN-XiaoxiaoNeural',
+        speed: 1.0,
+        pitch: 0,
+        volume: 1.0,
+        outputFormat: 'mp3',
+      });
+      systemForm.setFieldsValue({
+        autoSave: true,
+        theme: 'light',
+        language: 'zh-CN',
+        logLevel: 'info',
+        maxFileSize: 100,
+      });
+      setLoading(false);
     } catch (error) {
       message.error('获取设置失败');
       setLoading(false);
@@ -95,14 +87,9 @@ const Settings = () => {
   const saveDatabaseSettings = async (values) => {
     setLoading(true);
     try {
-      // 这里应该调用实际的API
-      // await axios.post('/api/settings/database', values);
-      
-      // 模拟保存
-      setTimeout(() => {
-        message.success('数据库设置保存成功');
-        setLoading(false);
-      }, 1000);
+      await axios.post('/api/settings/database', values);
+      message.success('数据库设置保存成功');
+      setLoading(false);
     } catch (error) {
       message.error('数据库设置保存失败');
       setLoading(false);
@@ -167,14 +154,21 @@ const Settings = () => {
   const testDatabaseConnection = async () => {
     setLoading(true);
     try {
-      // 这里应该调用实际的API
-      // const response = await axios.post('/api/settings/test-database');
-      
-      // 模拟测试
-      setTimeout(() => {
+      const values = dbForm.getFieldsValue();
+      const payload = {
+        host: values.host,
+        port: values.port,
+        user: values.username,
+        password: values.password,
+        database: values.database,
+      };
+      const response = await axios.post('/api/database/connect', payload);
+      if (response.data?.connected) {
         message.success('数据库连接测试成功');
-        setLoading(false);
-      }, 1500);
+      } else {
+        message.warning('数据库连接测试未确认');
+      }
+      setLoading(false);
     } catch (error) {
       message.error('数据库连接测试失败');
       setLoading(false);

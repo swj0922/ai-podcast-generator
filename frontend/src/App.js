@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { Layout, Menu, theme } from 'antd';
 import {
-  DashboardOutlined,
   DatabaseOutlined,
   AudioOutlined,
   MessageOutlined,
@@ -9,7 +8,6 @@ import {
   BarChartOutlined,
 } from '@ant-design/icons';
 import { Routes, Route, useNavigate, useLocation } from 'react-router-dom';
-import Dashboard from './pages/Dashboard';
 import DatabaseVisualization from './pages/DatabaseVisualization';
 import PodcastManagement from './pages/PodcastManagement';
 import ChatInterface from './pages/ChatInterface';
@@ -29,9 +27,9 @@ function App() {
 
   const menuItems = [
     {
-      key: '/',
-      icon: <DashboardOutlined />,
-      label: '仪表盘',
+      key: '/chat',
+      icon: <MessageOutlined />,
+      label: '聊天界面',
     },
     {
       key: '/database',
@@ -42,11 +40,6 @@ function App() {
       key: '/podcast',
       icon: <AudioOutlined />,
       label: '播客音频下载',
-    },
-    {
-      key: '/chat',
-      icon: <MessageOutlined />,
-      label: '聊天界面',
     },
     {
       key: '/settings',
@@ -70,7 +63,7 @@ function App() {
         <Menu
           theme="dark"
           mode="inline"
-          selectedKeys={[location.pathname]}
+          selectedKeys={[location.pathname === '/' ? '/chat' : location.pathname]}
           items={menuItems}
           onClick={handleMenuClick}
         />
@@ -102,7 +95,7 @@ function App() {
           }}
         >
           <Routes>
-            <Route path="/" element={<Dashboard />} />
+            <Route path="/" element={<ChatInterface />} />
             <Route path="/database" element={<DatabaseVisualization />} />
             <Route path="/podcast" element={<PodcastManagement />} />
             <Route path="/chat" element={<ChatInterface />} />
