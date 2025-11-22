@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { 
   Card, 
   Table, 
@@ -92,8 +92,16 @@ const PodcastManagement = () => {
 
   
 
-  // 获取音频文件列表
-  const fetchAudioFiles = async () => {
+  // 获取音频文件列表（添加防抖保护）
+  const fetchAudioFilesRef = useRef(false);
+  const fetchAudioFiles = useCallback(async () => {
+    // 防止并发调用
+    if (fetchAudioFilesRef.current) {
+      console.log('获取音频文件列表请求正在进行中，跳过重复调用');
+      return;
+    }
+    
+    fetchAudioFilesRef.current = true;
     setLoading(true);
     try {
       const response = await axios.get('/api/audio-files');
@@ -103,8 +111,9 @@ const PodcastManagement = () => {
       message.error('获取音频文件列表失败');
     } finally {
       setLoading(false);
+      fetchAudioFilesRef.current = false;
     }
-  };
+  }, []);
 
   
 
@@ -194,10 +203,14 @@ const PodcastManagement = () => {
     },
   ];
 
-  // 初始化数据
+  // 初始化数据（使用ref来追踪初始化状态）
+  const isInitialized = useRef(false);
   useEffect(() => {
-    fetchAudioFiles();
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+    if (!isInitialized.current) {
+      isInitialized.current = true;
+      fetchAudioFiles();
+    }
+  }, []); // 空依赖数组，只在组件挂载时执行一次
 
   return (
     <div>
