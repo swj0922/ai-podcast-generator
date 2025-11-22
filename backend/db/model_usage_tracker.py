@@ -22,7 +22,7 @@ class ModelUsageTracker:
             'host': os.getenv('DB_HOST', 'localhost'),
             'user': os.getenv('DB_USER', 'root'),
             'password': os.getenv('DB_PASSWORD', ''),
-            'database': os.getenv('DB_NAME', 'model_usage'),
+            'database': os.getenv('DB_NAME', 'usage_information'),  # 使用usage_information数据库
             'port': int(os.getenv('DB_PORT', '3306'))
         }
         self.connection = None
@@ -107,12 +107,16 @@ class ModelUsageTracker:
             function_call: 函数调用信息（如果有）
         """
         try:
+            print(f"🔵 [ModelUsageTracker] 开始记录: model={model_name}, duration={(end_time - start_time).total_seconds()}s")
+            print(f"🔵 [ModelUsageTracker] 数据库配置: {self.db_config['host']}:{self.db_config['port']}/{self.db_config['database']}")
+            
             if not self.connection or not self.connection.is_connected():
                 self.connection = mysql.connector.connect(**self.db_config)
+                print(f"🔵 [ModelUsageTracker] 重新连接数据库")
                 
             cursor = self.connection.cursor()
             
-            # 计算持续时间（毫秒）
+            # 计算持续时间（秒）
             duration_s = int((end_time - start_time).total_seconds())
             
             # 插入记录
@@ -138,10 +142,14 @@ class ModelUsageTracker:
             ))
             
             self.connection.commit()
+            affected_rows = cursor.rowcount
             cursor.close()
+            print(f"✅ [ModelUsageTracker] 记录成功，影响行数: {affected_rows}")
             
         except Error as e:
-            print(f"记录模型使用情况时出错: {e}")
+            print(f"❌ [ModelUsageTracker] 记录模型使用情况时出错: {e}")
+            import traceback
+            traceback.print_exc()
             # 不抛出异常，避免影响主要功能
     
     def close(self):

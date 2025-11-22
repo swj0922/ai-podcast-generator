@@ -59,16 +59,30 @@ def main():
     print("API文档地址：http://localhost:5000/docs")
     print("健康检查：http://localhost:5000/health")
     print("-"*60)
+
+    # 限制热重载监听目录，避免监听到data/output等大文件目录
+    reload_dirs = [
+        os.path.join(project_root, "backend")
+    ]
+    existing_reload_dirs = [d for d in reload_dirs if os.path.isdir(d)]
+    if existing_reload_dirs:
+        print(f"🔁 热重载目录：{', '.join(existing_reload_dirs)}")
+    else:
+        print("⚠️ 未找到可用的热重载目录，热重载将监听当前工作目录")
     
     try:
         # 使用uvicorn启动服务器
-        subprocess.run([
+        cmd = [
             sys.executable, "-m", "uvicorn", 
             f"{api_module}:app",
             "--host", "0.0.0.0",
             "--port", "5000",
             "--reload"
-        ])
+        ]
+        if existing_reload_dirs:
+            for directory in existing_reload_dirs:
+                cmd.extend(["--reload-dir", directory])
+        subprocess.run(cmd)
     except KeyboardInterrupt:
         print("\n👋 服务器已停止")
     except Exception as e:

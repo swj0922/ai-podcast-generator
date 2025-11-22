@@ -203,14 +203,10 @@ const PodcastManagement = () => {
     },
   ];
 
-  // 初始化数据（使用ref来追踪初始化状态）
-  const isInitialized = useRef(false);
+  // 初始化数据
   useEffect(() => {
-    if (!isInitialized.current) {
-      isInitialized.current = true;
-      fetchAudioFiles();
-    }
-  }, []); // 空依赖数组，只在组件挂载时执行一次
+    fetchAudioFiles();
+  }, [fetchAudioFiles]);
 
   return (
     <div>

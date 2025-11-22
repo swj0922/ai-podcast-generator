@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { 
   Card, 
   Input, 
@@ -6,13 +6,15 @@ import {
   List, 
   Avatar, 
   Typography, 
-  Divider, 
   Space, 
   Tag,
   message,
   Spin,
   Row,
-  Col
+  Col,
+  Pagination,
+  Popconfirm,
+  Checkbox
 } from 'antd';
 import { 
   SendOutlined, 
@@ -21,7 +23,9 @@ import {
   AudioOutlined,
   FileTextOutlined,
   HistoryOutlined,
-  DownloadOutlined
+  DownloadOutlined,
+  DeleteOutlined,
+  ReloadOutlined
 } from '@ant-design/icons';
 import axios from 'axios';
 
@@ -37,6 +41,11 @@ const ChatInterface = () => {
   const [loading, setLoading] = useState(false);
   const [chatHistory, setChatHistory] = useState([]);
   const [historyLoading, setHistoryLoading] = useState(false);
+  const [currentChatId, setCurrentChatId] = useState(null);
+  const [selectedChatIds, setSelectedChatIds] = useState([]);
+  const [historyPage, setHistoryPage] = useState(1);
+  const [historyTotal, setHistoryTotal] = useState(0);
+  const [historyPageSize, setHistoryPageSize] = useState(20);
   const messagesEndRef = useRef(null);
   const streamRef = useRef(null);
 
@@ -45,19 +54,37 @@ const ChatInterface = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   };
 
-  // 获取聊天历史
-  const fetchChatHistory = async () => {
+  // 获取聊天历史（添加防抖保护）
+  const fetchChatHistoryRef = useRef(false);
+  const fetchChatHistory = useCallback(async (page, pageSize) => {
+    // 防止并发调用
+    if (fetchChatHistoryRef.current) {
+      console.log('获取聊天历史请求正在进行中，跳过重复调用');
+      return;
+    }
+    
+    fetchChatHistoryRef.current = true;
     setHistoryLoading(true);
     try {
-      const response = await axios.get(apiUrl('/api/chat/history'));
-      setChatHistory(response.data.history);
+      // 如果没有提供参数，使用当前状态值
+      const currentPage = page !== undefined ? page : historyPage;
+      const currentPageSize = pageSize !== undefined ? pageSize : historyPageSize;
+      
+      const response = await axios.get(apiUrl('/api/chat/history'), {
+        params: { page: currentPage, page_size: currentPageSize }
+      });
+      setChatHistory(response.data.history || []);
+      setHistoryTotal(response.data.total || 0);
+      setHistoryPage(currentPage);
+      setHistoryPageSize(currentPageSize);
     } catch (error) {
       console.error('获取聊天历史失败:', error);
       message.error('获取聊天历史失败');
     } finally {
       setHistoryLoading(false);
+      fetchChatHistoryRef.current = false;
     }
-  };
+  }, [historyPage, historyPageSize]);
 
   // 下载音频文件
   const downloadAudio = async (audioPath) => {
@@ -108,7 +135,12 @@ const ChatInterface = () => {
     try {
       const aiKey = Date.now() + 1;
       setMessages(prev => [...prev, { key: aiKey, type: 'ai', content: '', timestamp: new Date().toLocaleTimeString() }]);
-      const url = apiUrl(`/api/chat/stream?message=${encodeURIComponent(currentInput)}`);
+      
+      // 构建URL，包含chat_id（如果存在）
+      let url = apiUrl(`/api/chat/stream?message=${encodeURIComponent(currentInput)}`);
+      if (currentChatId) {
+        url += `&chat_id=${currentChatId}`;
+      }
       console.log('Connecting to EventSource:', url);
 
       let accumulatedContent = '';
@@ -143,10 +175,22 @@ const ChatInterface = () => {
             setLoading(false);
           } else if (data.type === 'tool_done') {
             console.log('工具调用完成');
+          } else if (data.type === 'chat_id') {
+            // 收到chat_id，更新当前对话ID
+            if (data.chat_id) {
+              setCurrentChatId(data.chat_id);
+              // 不在这里刷新，等done事件时再刷新
+            }
           } else if (data.type === 'done') {
             setLoading(false);
             es.close();
             streamRef.current = null;
+            // 只在done事件时刷新一次历史记录列表（添加延迟和防抖）
+            setTimeout(() => {
+              if (!fetchChatHistoryRef.current) {
+                fetchChatHistory();
+              }
+            }, 500);
           } else if (data.type === 'error') {
             setLoading(false);
             message.error('发送消息失败: ' + (data.error || '未知错误'));
@@ -178,7 +222,13 @@ const ChatInterface = () => {
     setLoading(true);
     try {
       const response = await axios.get(apiUrl(`/api/chat/history/${historyId}`));
-      setMessages(response.data.messages);
+      // 格式化消息，添加key字段
+      const formattedMessages = response.data.messages.map((msg, idx) => ({
+        ...msg,
+        key: idx
+      }));
+      setMessages(formattedMessages);
+      setCurrentChatId(parseInt(historyId));
       setLoading(false);
       message.success('已加载聊天历史');
     } catch (error) {
@@ -186,6 +236,63 @@ const ChatInterface = () => {
       message.error('加载聊天历史失败');
       setLoading(false);
     }
+  };
+
+  // 删除聊天记录
+  const deleteChatHistory = async (chatId, e) => {
+    e.stopPropagation(); // 阻止触发列表项的点击事件
+    try {
+      await axios.delete(apiUrl(`/api/chat/history/${chatId}`));
+      message.success('删除成功');
+      // 如果删除的是当前对话，清空消息
+      if (currentChatId === parseInt(chatId)) {
+        setMessages([]);
+        setCurrentChatId(null);
+      }
+      // 刷新历史记录列表
+      fetchChatHistory();
+    } catch (error) {
+      console.error('删除聊天历史失败:', error);
+      message.error('删除失败');
+    }
+  };
+
+  // 批量删除聊天记录
+  const deleteSelectedChats = async () => {
+    if (selectedChatIds.length === 0) {
+      message.warning('请选择要删除的记录');
+      return;
+    }
+    try {
+      await axios.delete(apiUrl('/api/chat/history'), {
+        data: { chat_ids: selectedChatIds }
+      });
+      message.success(`成功删除 ${selectedChatIds.length} 条记录`);
+      setSelectedChatIds([]);
+      // 如果删除的包含当前对话，清空消息
+      if (currentChatId && selectedChatIds.includes(currentChatId.toString())) {
+        setMessages([]);
+        setCurrentChatId(null);
+      }
+      // 刷新历史记录列表
+      fetchChatHistory();
+    } catch (error) {
+      console.error('批量删除失败:', error);
+      message.error('批量删除失败');
+    }
+  };
+
+  // 开始新对话
+  const startNewChat = () => {
+    setMessages([]);
+    setCurrentChatId(null);
+    const welcomeMessage = {
+      key: 0,
+      type: 'ai',
+      content: '您好！我是播客制作系统的AI助手。聊天界面已使用通用对话，直接输入您的问题或需求即可。',
+      timestamp: new Date().toLocaleTimeString(),
+    };
+    setMessages([welcomeMessage]);
   };
 
   
@@ -204,7 +311,7 @@ const ChatInterface = () => {
       timestamp: new Date().toLocaleTimeString(),
     };
     setMessages([welcomeMessage]);
-  }, []);
+  }, [fetchChatHistory]);
 
   // 滚动到底部
   useEffect(() => {
@@ -230,34 +337,135 @@ const ChatInterface = () => {
     <div style={{ height: 'calc(100vh - 112px)' }}>
       <Row gutter={16} style={{ height: '100%' }}>
         <Col span={6}>
-          <Card title="聊天历史" style={{ height: '100%' }}>
-            
-            <Divider />
-            <Spin spinning={historyLoading}>
-              <List
-                size="small"
-                dataSource={chatHistory}
-                renderItem={item => (
-                  <List.Item 
-                    style={{ cursor: 'pointer' }}
-                    onClick={() => loadChatHistory(item.id)}
-                  >
-                    <List.Item.Meta
-                      avatar={<Avatar icon={<HistoryOutlined />} size="small" />}
-                      title={<Text ellipsis>{item.title}</Text>}
-                      description={
-                        <div>
-                          <div>{item.date}</div>
-                          <Tag color={item.type === 'science' ? 'blue' : item.type === 'bedtime' ? 'purple' : item.type === 'jokes' ? 'orange' : 'default'}>
-                            {item.type === 'science' ? '科普' : item.type === 'bedtime' ? '睡前故事' : item.type === 'jokes' ? '笑话' : '通用'}
-                          </Tag>
-                        </div>
-                      }
-                    />
-                  </List.Item>
-                )}
-              />
-            </Spin>
+          <Card 
+            title={
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span>聊天历史</span>
+                <Space>
+                  <Button 
+                    type="text" 
+                    size="small" 
+                    icon={<ReloadOutlined />}
+                    onClick={() => fetchChatHistory()}
+                    title="刷新"
+                  />
+                  {selectedChatIds.length > 0 && (
+                    <Popconfirm
+                      title={`确定要删除选中的 ${selectedChatIds.length} 条记录吗？`}
+                      onConfirm={deleteSelectedChats}
+                      okText="确定"
+                      cancelText="取消"
+                    >
+                      <Button 
+                        type="text" 
+                        size="small" 
+                        danger
+                        icon={<DeleteOutlined />}
+                        title="删除选中"
+                      />
+                    </Popconfirm>
+                  )}
+                </Space>
+              </div>
+            }
+            style={{ height: '100%', display: 'flex', flexDirection: 'column' }}
+            bodyStyle={{ flex: 1, display: 'flex', flexDirection: 'column', padding: 0 }}
+          >
+            <div style={{ padding: '8px', borderBottom: '1px solid #f0f0f0' }}>
+              <Button 
+                type="primary" 
+                block 
+                onClick={startNewChat}
+                style={{ marginBottom: '8px' }}
+              >
+                新建对话
+              </Button>
+            </div>
+            <div style={{ flex: 1, overflowY: 'auto' }}>
+              <Spin spinning={historyLoading}>
+                <List
+                  size="small"
+                  dataSource={chatHistory}
+                  renderItem={item => (
+                    <List.Item 
+                      style={{ 
+                        cursor: 'pointer',
+                        backgroundColor: currentChatId === parseInt(item.id) ? '#e6f7ff' : 'transparent'
+                      }}
+                      onClick={() => loadChatHistory(item.id)}
+                      actions={[
+                        <Popconfirm
+                          title="确定要删除这条记录吗？"
+                          onConfirm={(e) => deleteChatHistory(item.id, e)}
+                          onClick={(e) => e.stopPropagation()}
+                          okText="确定"
+                          cancelText="取消"
+                        >
+                          <Button 
+                            type="text" 
+                            size="small" 
+                            danger
+                            icon={<DeleteOutlined />}
+                            onClick={(e) => e.stopPropagation()}
+                          />
+                        </Popconfirm>
+                      ]}
+                    >
+                      <div style={{ width: '100%', display: 'flex', alignItems: 'center' }}>
+                        <Checkbox
+                          checked={selectedChatIds.includes(item.id)}
+                          onChange={(e) => {
+                            e.stopPropagation();
+                            if (e.target.checked) {
+                              setSelectedChatIds([...selectedChatIds, item.id]);
+                            } else {
+                              setSelectedChatIds(selectedChatIds.filter(id => id !== item.id));
+                            }
+                          }}
+                          onClick={(e) => e.stopPropagation()}
+                        />
+                        <List.Item.Meta
+                          style={{ marginLeft: '8px', flex: 1 }}
+                          avatar={<Avatar icon={<HistoryOutlined />} size="small" />}
+                          title={<Text ellipsis>{item.title}</Text>}
+                          description={
+                            <div>
+                              <div>{item.date}</div>
+                              <Tag color={item.type === 'science' ? 'blue' : item.type === 'bedtime' ? 'purple' : item.type === 'jokes' ? 'orange' : 'default'}>
+                                {item.type === 'science' ? '科普' : item.type === 'bedtime' ? '睡前故事' : item.type === 'jokes' ? '笑话' : '通用'}
+                              </Tag>
+                            </div>
+                          }
+                        />
+                      </div>
+                    </List.Item>
+                  )}
+                />
+              </Spin>
+            </div>
+            {historyTotal > 0 && (
+              <div style={{ padding: '8px', borderTop: '1px solid #f0f0f0' }}>
+                <Pagination
+                  size="small"
+                  current={historyPage}
+                  total={historyTotal}
+                  pageSize={historyPageSize}
+                  showSizeChanger
+                  showQuickJumper
+                  showTotal={(total) => `共 ${total} 条`}
+                  onChange={(page, pageSize) => {
+                    setHistoryPage(page);
+                    setHistoryPageSize(pageSize);
+                    fetchChatHistory(page, pageSize);
+                  }}
+                  onShowSizeChange={(current, size) => {
+                    setHistoryPage(1);
+                    setHistoryPageSize(size);
+                    fetchChatHistory(1, size);
+                  }}
+                />
+              </div>
+            )}
           </Card>
         </Col>
         

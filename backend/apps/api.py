@@ -26,6 +26,7 @@ from mysql.connector import Error
 
 # 添加项目根目录到系统路径
 project_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+backend_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if project_root not in sys.path:
     sys.path.insert(0, project_root)
 
@@ -37,6 +38,10 @@ from backend.integrations.upload import upload_episode_to_buzzsprout
 
 # 导入模型管理器
 from backend.db.model_manager import model_manager
+# 导入聊天记录管理器
+from backend.db.chat_history_manager import ChatHistoryManager
+# 导入模型使用跟踪器
+from backend.db.model_usage_tracker import ModelUsageTracker
 
 # 导入Prometheus指标监控
 try:
@@ -52,6 +57,19 @@ load_dotenv()
 
 # 获取模型名称
 MODEL_NAME = os.getenv("MODEL_NAME", "gemini-2.5-flash")
+
+def _env_bool(key: str, default: bool = True) -> bool:
+    raw = os.getenv(key)
+    if raw is None:
+        return default
+    return raw.strip().lower() not in {"0", "false", "no", "off"}
+
+ENABLE_TTS = _env_bool("ENABLE_TTS", True)
+HAS_TTS_CREDENTIALS = bool(os.getenv("DASHSCOPE_API_KEY", "").strip())
+try:
+    TTS_TIMEOUT_SECONDS = max(15, int(os.getenv("TTS_TIMEOUT_SECONDS", "90")))
+except ValueError:
+    TTS_TIMEOUT_SECONDS = 90
 
 # 创建FastAPI应用
 app = FastAPI(
@@ -113,6 +131,11 @@ audio_files_db = {}
 chat_sessions = {}
 generation_tasks = {}
 
+# 初始化聊天记录管理器
+chat_history_manager = ChatHistoryManager()
+# 初始化模型使用跟踪器
+usage_tracker = ModelUsageTracker()
+
 # API路由
 @app.get("/")
 async def root():
@@ -128,6 +151,94 @@ async def root():
 async def health_check():
     """健康检查端点"""
     return {"status": "healthy", "timestamp": datetime.now().isoformat()}
+
+@app.get("/api/test/db")
+async def test_database():
+    """测试数据库连接和保存功能"""
+    try:
+        # 测试聊天记录保存
+        test_messages = [
+            {"type": "user", "content": "测试消息", "timestamp": datetime.now().strftime("%H:%M:%S")},
+            {"type": "ai", "content": "测试回复", "timestamp": datetime.now().strftime("%H:%M:%S")}
+        ]
+        test_chat_id = chat_history_manager.create_or_update_chat(
+            user_id="test",
+            title="数据库测试",
+            messages=test_messages,
+            chat_id=None
+        )
+        
+        # 测试模型使用记录
+        usage_tracker.log_model_usage(
+            model_name="test-model",
+            start_time=datetime.now(),
+            end_time=datetime.now(),
+            usage_metadata={"prompt_tokens": 10, "completion_tokens": 20, "total_tokens": 30},
+            user_input="测试输入",
+            model_response="测试输出",
+            function_call=""
+        )
+        
+        return {
+            "success": True,
+            "message": "数据库测试成功",
+            "test_chat_id": test_chat_id,
+            "chat_history_db": chat_history_manager.db_config['database'],
+            "model_usage_db": usage_tracker.db_config['database']
+        }
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        return {
+            "success": False,
+            "error": str(e),
+            "chat_history_db": chat_history_manager.db_config['database'],
+            "model_usage_db": usage_tracker.db_config['database']
+        }
+
+@app.get("/api/test/db")
+async def test_database():
+    """测试数据库连接和保存功能"""
+    try:
+        # 测试聊天记录保存
+        test_messages = [
+            {"type": "user", "content": "测试消息", "timestamp": datetime.now().strftime("%H:%M:%S")},
+            {"type": "ai", "content": "测试回复", "timestamp": datetime.now().strftime("%H:%M:%S")}
+        ]
+        test_chat_id = chat_history_manager.create_or_update_chat(
+            user_id="test",
+            title="数据库测试",
+            messages=test_messages,
+            chat_id=None
+        )
+        
+        # 测试模型使用记录
+        usage_tracker.log_model_usage(
+            model_name="test-model",
+            start_time=datetime.now(),
+            end_time=datetime.now(),
+            usage_metadata={"prompt_tokens": 10, "completion_tokens": 20, "total_tokens": 30},
+            user_input="测试输入",
+            model_response="测试输出",
+            function_call=""
+        )
+        
+        return {
+            "success": True,
+            "message": "数据库测试成功",
+            "test_chat_id": test_chat_id,
+            "chat_history_db": chat_history_manager.db_config['database'],
+            "model_usage_db": usage_tracker.db_config['database']
+        }
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        return {
+            "success": False,
+            "error": str(e),
+            "chat_history_db": chat_history_manager.db_config['database'],
+            "model_usage_db": usage_tracker.db_config['database']
+        }
 
 @app.post("/api/chat", response_model=ChatResponse)
 async def chat(request: ChatRequest):
@@ -179,14 +290,57 @@ async def chat(request: ChatRequest):
         raise HTTPException(status_code=500, detail=f"处理聊天请求失败: {str(e)}")
 
 @app.get("/api/chat/stream")
-async def chat_stream(message: str, type: str = "general", session_id: Optional[str] = None):
+async def chat_stream(message: str, type: str = "general", session_id: Optional[str] = None, chat_id: Optional[int] = None):
     try:
-        print(f"收到流式聊天请求: message={message}, type={type}")
+        print("=" * 80)
+        print(f"📨 [API] 收到流式聊天请求")
+        print(f"📨 [API] message={message[:50]}...")
+        print(f"📨 [API] type={type}, chat_id={chat_id}")
+        print("=" * 80)
         sid = session_id or str(uuid.uuid4())
+        
+        # 记录开始时间
+        start_time = datetime.now()
+        
+        # 获取或创建聊天记录
+        current_chat_id = chat_id
+        user_id = "default"
+        
+        # 如果存在chat_id，加载历史消息
+        messages_list = []
+        if current_chat_id:
+            try:
+                print(f"📖 [API] 加载历史消息，chat_id={current_chat_id}")
+                chat_detail = chat_history_manager.get_chat_detail(current_chat_id)
+                if chat_detail:
+                    messages_list = chat_detail["messages"]
+                    print(f"📖 [API] 加载到 {len(messages_list)} 条历史消息")
+                    # 恢复chat_memory
+                    chat_memory.clear_history()
+                    for msg in messages_list:
+                        role = "user" if msg.get("type") == "user" else "assistant"
+                        chat_memory.add_message(role, msg.get("content", ""))
+            except Exception as e:
+                print(f"❌ [API] 加载历史消息失败: {e}")
+                import traceback
+                traceback.print_exc()
+                messages_list = []
+        
+        # 添加用户消息
+        user_msg = {
+            "type": "user",
+            "content": message,
+            "timestamp": datetime.now().strftime("%H:%M:%S")
+        }
+        messages_list.append(user_msg)
         chat_memory.add_message("user", message)
         contents = chat_memory.get_conversation_history()
         model = model_manager.get_model(MODEL_NAME)
-        print(f"已获取模型: {MODEL_NAME}")
+        print(f"🤖 [API] 已获取模型: {MODEL_NAME}")
+        print(f"📝 [API] 当前消息列表长度: {len(messages_list)}")
+        
+        # 使用列表来存储current_chat_id，以便在闭包中修改
+        chat_id_ref = [current_chat_id]
         
         # 立即发送一个初始响应，确保连接建立
         async def event_iter():
@@ -194,7 +348,12 @@ async def chat_stream(message: str, type: str = "general", session_id: Optional[
             yield "data: " + json.dumps({"type": "status", "text": "连接已建立，正在处理您的请求..."}) + "\n\n"
             
             full = ""
-            print("开始流式响应")
+            print("=" * 80)
+            print("🚀 [CHAT_STREAM] 开始流式响应")
+            print(f"🚀 [CHAT_STREAM] 消息: {message[:50]}...")
+            print(f"🚀 [CHAT_STREAM] chat_id: {chat_id_ref[0]}")
+            print(f"🚀 [CHAT_STREAM] messages_list长度: {len(messages_list)}")
+            print("=" * 80)
             tool_name = None
             tool_args_buf = ""
             sent_start_status = False
@@ -212,17 +371,42 @@ async def chat_stream(message: str, type: str = "general", session_id: Optional[
             
             print(f"选择的类型: {chosen_type}")
             
+            # 用于存储usage_metadata和response对象
+            usage_metadata_ref = [{}]
+            response_obj = None
+            
             try:
                 print("开始流式生成内容")
                 stream_result = model.stream_generate_with_tools(contents, tools)
                 print(f"模型流生成器: {stream_result}")
                 
+                stream_ended = False
+                tool_call_occurred = False  # 标记是否发生了工具调用
+                tool_result_text = ""  # 存储工具执行的结果文本
+                tool_audio = None
+                tool_script = None
+                
+                # 第一轮：处理初始流
                 for ev in stream_result:
                     if not ev:
                         continue
                     print(f"收到事件: {ev}")
                     if isinstance(ev, dict):
-                        if ev.get("type") == "token" and ev.get("text"):
+                        # 检查是否有usage_metadata
+                        if ev.get("type") == "usage" or "usage_metadata" in ev:
+                            usage_metadata_ref[0] = ev.get("usage_metadata", ev.get("usage", {}))
+                        elif ev.get("type") == "finish" and ev.get("reason") == "tool_calls":
+                            # 工具调用，需要执行工具，然后继续生成
+                            tool_call_occurred = True
+                            print(f"🔧 [CHAT_STREAM] 收到工具调用finish事件，准备执行工具")
+                            # 跳出循环，执行工具调用
+                            break
+                        elif ev.get("type") == "finish":
+                            # 流式生成正常结束（非工具调用）
+                            stream_ended = True
+                            print(f"✅ [CHAT_STREAM] 收到finish事件: {ev.get('reason', 'unknown')}")
+                            # 继续处理，不break，让后续保存代码执行
+                        elif ev.get("type") == "token" and ev.get("text"):
                             text = ev.get("text")
                             full += text
                             # 确保每次发送完整的事件
@@ -240,101 +424,327 @@ async def chat_stream(message: str, type: str = "general", session_id: Optional[
                                 tool_name = ev.get("name")
                             if ev.get("arguments"):
                                 tool_args_buf += ev.get("arguments")
-                        elif ev.get("type") == "finish" and ev.get("reason") == "tool_calls":
-                            func = tool_name or "generate_podcast"
-                            func_args = {}
-                            if tool_args_buf:
-                                try:
-                                    func_args = json.loads(tool_args_buf)
-                                except Exception:
-                                    func_args = {}
-                            if "topic" not in func_args:
-                                func_args["topic"] = message
-                            if "type" not in func_args and chosen_type:
-                                func_args["type"] = chosen_type if chosen_type in ["news","jokes","bedtime","science"] else "science"
-                            if "language" not in func_args:
-                                func_args["language"] = "chinese"
-                            event_data = json.dumps({"type": "status", "text": "正在生成播客脚本..."})
-                            print(f"发送status事件: {event_data}")
-                            yield f"data: {event_data}\n\n"
-                            try:
-                                if func_args.get("type") == "news":
-                                    from backend.apps.pipeline import PodcastPipeline
-                                    pipeline = PodcastPipeline()
-                                    result = pipeline.broadcast_pipeline(
-                                        specific_topic=func_args.get("topic"),
-                                        language=func_args.get("language", "chinese")
-                                    )
-                                    audio = result.get("final_audio")
-                                    script = result.get("broadcast_file")
-                                else:
-                                    from backend.agents.base import get_agent_and_voice
-                                    from backend.tts.voice import script_to_final_audio
-                                    chosen = func_args.get("type")
-                                    topic = func_args.get("topic")
-                                    language = func_args.get("language","chinese")
-                                    print(f"创建{chosen}代理，主题: {topic}, 语言: {language}")
-                                    agent, voice_name, filename_prefix = get_agent_and_voice(chosen, MODEL_NAME)
-                                    if chosen == "bedtime":
-                                        gen = agent.run_streaming(topic, language, func_args.get("audience_age"))
-                                    else:
-                                        gen = agent.run_streaming(topic, language)
-                                    script_text = ""
-                                    print(f"开始流式生成{chosen}内容")
-                                    for tok in gen:
-                                        if tok:
-                                            print(f"脚本流式token: {str(tok)[:100]}")
-                                            script_text += tok
-                                            # 确保每次发送完整的事件
-                                            event_data = json.dumps({"type": "token", "text": tok, "session_id": sid})
-                                            print(f"发送token事件: {event_data}")
-                                            yield f"data: {event_data}\n\n"
-                                    print(f"{chosen}内容生成完成，长度: {len(script_text)}")
-                                    ts = time.strftime("%Y%m%d_%H%M%S")
-                                    out_dir = os.path.join("data", "output", "text")
-                                    os.makedirs(out_dir, exist_ok=True)
-                                    script_path = os.path.join(out_dir, f"{ts}_{filename_prefix}_broadcast_script.txt")
-                                    with open(script_path, "w", encoding="utf-8") as f:
-                                        f.write(script_text.strip())
-                                    event_data = json.dumps({"type": "status", "text": "正在合成语音..."})
-                                    print(f"发送status事件: {event_data}")
-                                    yield f"data: {event_data}\n\n"
-                                    final_audio, abs_script = script_to_final_audio(script_path, voice_name=voice_name)
-                                    audio = final_audio
-                                    script = abs_script
-                                event_data = json.dumps({"type": "result", "audio": audio, "script": script})
-                                print(f"发送result事件: {event_data}")
-                                yield f"data: {event_data}\n\n"
-                            except Exception as e:
-                                event_data = json.dumps({"type": "error", "error": str(e)})
-                                print(f"发送error事件: {event_data}")
-                                yield f"data: {event_data}\n\n"
-                            # 工具调用完成，发送工具完成信号（不是整个流完成）
-                            event_data = json.dumps({"type": "tool_done", "session_id": sid})
-                            print(f"发送tool_done事件: {event_data}")
-                            yield f"data: {event_data}\n\n"
-                            # 重置工具缓冲区，继续监听模型的后续输出
-                            tool_name = None
-                            tool_args_buf = ""
-                            sent_start_status = False
-                            # 不要 return，否则会关闭整个流；继续处理后续事件
-                            continue
                     elif isinstance(ev, str):
                         full += ev
                         # 确保每次发送完整的事件
                         event_data = json.dumps({"type": "token", "text": ev, "session_id": sid})
                         print(f"发送token事件: {event_data}")
                         yield f"data: {event_data}\n\n"
-                chat_memory.add_message("assistant", full)
+                
+                # 如果发生了工具调用，执行工具并继续生成
+                if tool_call_occurred:
+                    func = tool_name or "generate_podcast"
+                    func_args = {}
+                    if tool_args_buf:
+                        try:
+                            func_args = json.loads(tool_args_buf)
+                        except Exception:
+                            func_args = {}
+                    if "topic" not in func_args:
+                        func_args["topic"] = message
+                    if "type" not in func_args and chosen_type:
+                        func_args["type"] = chosen_type if chosen_type in ["news","jokes","bedtime","science"] else "science"
+                    if "language" not in func_args:
+                        func_args["language"] = "chinese"
+                    event_data = json.dumps({"type": "status", "text": "正在生成播客脚本..."})
+                    print(f"发送status事件: {event_data}")
+                    yield f"data: {event_data}\n\n"
+                    audio = None
+                    script = None
+                    try:
+                        if func_args.get("type") == "news":
+                            from backend.apps.pipeline import PodcastPipeline
+                            pipeline = PodcastPipeline()
+                            result = pipeline.broadcast_pipeline(
+                                specific_topic=func_args.get("topic"),
+                                language=func_args.get("language", "chinese")
+                            )
+                            audio = result.get("final_audio")
+                            script = result.get("broadcast_file")
+                        else:
+                            from backend.agents.base import get_agent_and_voice
+                            from backend.tts.voice import script_to_final_audio
+                            chosen = func_args.get("type")
+                            topic = func_args.get("topic")
+                            language = func_args.get("language","chinese")
+                            print(f"创建{chosen}代理，主题: {topic}, 语言: {language}")
+                            agent, voice_name, filename_prefix = get_agent_and_voice(chosen, MODEL_NAME)
+                            if chosen == "bedtime":
+                                gen = agent.run_streaming(topic, language, func_args.get("audience_age"))
+                            else:
+                                gen = agent.run_streaming(topic, language)
+                            script_text = ""
+                            print(f"开始流式生成{chosen}内容")
+                            for tok in gen:
+                                if tok:
+                                    print(f"脚本流式token: {str(tok)[:100]}")
+                                    script_text += tok
+                                    full += tok  # 将工具生成的内容也累积到full中
+                                    # 确保每次发送完整的事件
+                                    event_data = json.dumps({"type": "token", "text": tok, "session_id": sid})
+                                    print(f"发送token事件: {event_data}")
+                                    yield f"data: {event_data}\n\n"
+                            print(f"{chosen}内容生成完成，长度: {len(script_text)}")
+                            ts = time.strftime("%Y%m%d_%H%M%S")
+                            out_dir = os.path.join("data", "output", "text")
+                            os.makedirs(out_dir, exist_ok=True)
+                            script_path = os.path.join(out_dir, f"{ts}_{filename_prefix}_broadcast_script.txt")
+                            with open(script_path, "w", encoding="utf-8") as f:
+                                f.write(script_text.strip())
+                            script_abs_path = os.path.abspath(script_path)
+                            audio = None
+                            script = script_abs_path
+                            audio_generation_enabled = ENABLE_TTS and HAS_TTS_CREDENTIALS
+                            if audio_generation_enabled:
+                                event_data = json.dumps({"type": "status", "text": "正在合成语音..."})
+                                print(f"发送status事件: {event_data}")
+                                yield f"data: {event_data}\n\n"
+                                try:
+                                    final_audio, abs_script = await asyncio.wait_for(
+                                        asyncio.to_thread(script_to_final_audio, script_abs_path, voice_name=voice_name),
+                                        timeout=TTS_TIMEOUT_SECONDS
+                                    )
+                                    audio = final_audio
+                                    script = abs_script
+                                except asyncio.TimeoutError:
+                                    warning_msg = "语音合成超时，已提供文本脚本"
+                                    print(f"⚠️ [CHAT_STREAM] {warning_msg}")
+                                    event_data = json.dumps({"type": "status", "text": warning_msg})
+                                    yield f"data: {event_data}\n\n"
+                                except Exception as audio_err:
+                                    warning_msg = f"语音合成失败，将仅返回脚本文本: {audio_err}"
+                                    print(f"❌ [CHAT_STREAM] {warning_msg}")
+                                    event_data = json.dumps({"type": "status", "text": "语音合成失败，已提供脚本"})
+                                    yield f"data: {event_data}\n\n"
+                            else:
+                                reason = "未启用语音合成" if not ENABLE_TTS else "缺少语音合成凭证"
+                                print(f"ℹ️ [CHAT_STREAM] {reason}，仅返回脚本内容。")
+                            event_data = json.dumps({"type": "result", "audio": audio, "script": script})
+                        print(f"发送result事件: {event_data}")
+                        yield f"data: {event_data}\n\n"
+                    except Exception as e:
+                        event_data = json.dumps({"type": "error", "error": str(e)})
+                        print(f"发送error事件: {event_data}")
+                        yield f"data: {event_data}\n\n"
+                    
+                    # 工具调用完成，将工具结果添加到对话历史
+                    tool_result_text = f"已成功生成播客：{func_args.get('topic', '')}"
+                    if audio and script:
+                        tool_result_text += f"，音频文件：{os.path.basename(audio)}"
+                    
+                    # 将工具结果添加到chat_memory，以便模型继续生成
+                    if full:
+                        chat_memory.add_message("assistant", full)
+                    else:
+                        full = tool_result_text
+                        chat_memory.add_message("assistant", tool_result_text)
+                    
+                    # 发送工具完成信号（不是整个流完成）
+                    event_data = json.dumps({"type": "tool_done", "session_id": sid})
+                    print(f"发送tool_done事件: {event_data}")
+                    yield f"data: {event_data}\n\n"
+                    
+                    # 工具调用后，需要再次调用模型生成最终回复
+                    print(f"🔄 [CHAT_STREAM] 工具调用完成，准备调用模型生成最终回复")
+                    print(f"🔄 [CHAT_STREAM] 当前full内容: {full[:100]}...")
+                    
+                    # 再次调用模型，传入工具结果（添加超时保护）
+                    try:
+                        # 将工具结果作为助手补充信息，避免不支持的tool角色
+                        chat_memory.add_message("assistant", tool_result_text)
+                        
+                        # 获取更新后的对话历史
+                        updated_contents = chat_memory.get_conversation_history()
+                        
+                        # 再次调用模型生成最终回复
+                        print(f"🔄 [CHAT_STREAM] 开始第二轮模型调用生成最终回复")
+                        second_stream_result = model.stream_generate_with_tools(updated_contents, tools)
+                        
+                        # 处理第二轮生成的流（添加超时保护）
+                        second_full = ""
+                        max_iterations = 10000  # 防止无限循环
+                        iteration_count = 0
+                        last_event_time = datetime.now()
+                        
+                        for second_ev in second_stream_result:
+                            iteration_count += 1
+                            if iteration_count > max_iterations:
+                                print(f"⚠️ [CHAT_STREAM] 第二轮生成迭代次数过多，强制结束")
+                                break
+                            
+                            # 检查超时（30秒无新事件则超时）
+                            if (datetime.now() - last_event_time).total_seconds() > 30:
+                                print(f"⚠️ [CHAT_STREAM] 第二轮生成超时，强制结束")
+                                break
+                            
+                            if not second_ev:
+                                continue
+                            
+                            last_event_time = datetime.now()
+                            print(f"收到第二轮事件: {second_ev}")
+                            
+                            if isinstance(second_ev, dict):
+                                if second_ev.get("type") == "usage" or "usage_metadata" in second_ev:
+                                    # 合并usage_metadata
+                                    second_usage = second_ev.get("usage_metadata", second_ev.get("usage", {}))
+                                    if usage_metadata_ref[0]:
+                                        usage_metadata_ref[0] = {
+                                            "prompt_tokens": usage_metadata_ref[0].get("prompt_tokens", 0) + second_usage.get("prompt_tokens", 0),
+                                            "completion_tokens": usage_metadata_ref[0].get("completion_tokens", 0) + second_usage.get("completion_tokens", 0),
+                                            "total_tokens": usage_metadata_ref[0].get("total_tokens", 0) + second_usage.get("total_tokens", 0)
+                                        }
+                                    else:
+                                        usage_metadata_ref[0] = second_usage
+                                elif second_ev.get("type") == "token" and second_ev.get("text"):
+                                    text = second_ev.get("text")
+                                    second_full += text
+                                    full += text  # 累积到总内容中
+                                    event_data = json.dumps({"type": "token", "text": text, "session_id": sid})
+                                    yield f"data: {event_data}\n\n"
+                                elif second_ev.get("type") == "finish":
+                                    stream_ended = True
+                                    print(f"✅ [CHAT_STREAM] 第二轮生成完成: {second_ev.get('reason', 'unknown')}")
+                                    break  # 收到finish事件，跳出循环
+                                elif second_ev.get("type") == "error":
+                                    print(f"❌ [CHAT_STREAM] 第二轮生成出错: {second_ev.get('error', 'unknown')}")
+                                    stream_ended = True
+                                    break
+                            elif isinstance(second_ev, str):
+                                second_full += second_ev
+                                full += second_ev
+                                event_data = json.dumps({"type": "token", "text": second_ev, "session_id": sid})
+                                yield f"data: {event_data}\n\n"
+                        
+                        print(f"✅ [CHAT_STREAM] 第二轮生成完成，内容长度: {len(second_full)}")
+                        # 确保stream_ended被设置
+                        if not stream_ended:
+                            stream_ended = True
+                            print(f"⚠️ [CHAT_STREAM] 第二轮生成完成但未收到finish事件，手动设置stream_ended=True")
+                    except Exception as second_error:
+                        print(f"❌ [CHAT_STREAM] 第二轮模型调用失败: {second_error}")
+                        import traceback
+                        traceback.print_exc()
+                        # 即使失败，也继续使用工具生成的内容
+                        stream_ended = True
+                else:
+                    # 没有工具调用，确保stream_ended被设置
+                    if not stream_ended:
+                        stream_ended = True
+                        print(f"⚠️ [CHAT_STREAM] 流已结束但stream_ended未设置，手动设置stream_ended=True")
+                
+                # 确保stream_ended被设置（无论是否有工具调用）
+                if not stream_ended:
+                    stream_ended = True
+                    print(f"⚠️ [CHAT_STREAM] 流已结束但stream_ended未设置，手动设置stream_ended=True")
+                
+                # 记录结束时间
+                end_time = datetime.now()
+                
+                print("=" * 80)
+                print("📝 [CHAT_STREAM] 流式生成完成")
+                print(f"📝 [CHAT_STREAM] full内容长度: {len(full)}")
+                print(f"📝 [CHAT_STREAM] messages_list长度: {len(messages_list)}")
+                print(f"📝 [CHAT_STREAM] tool_call_occurred: {tool_call_occurred}")
+                print(f"📝 [CHAT_STREAM] stream_ended: {stream_ended}")
+                print("=" * 80)
+                
+                # 添加AI回复到消息列表（只有在有内容时才添加）
+                if full or tool_call_occurred:
+                    ai_msg = {
+                        "type": "ai",
+                        "content": full if full else "(工具调用完成，但无文本回复)",
+                        "timestamp": datetime.now().strftime("%H:%M:%S")
+                    }
+                    messages_list.append(ai_msg)
+                    chat_memory.add_message("assistant", full if full else "(工具调用完成，但无文本回复)")
+                
+                # 保存或更新聊天记录到数据库（无论是否有内容都保存）
+                saved_chat_id = None
+                try:
+                    # 生成标题（使用第一条用户消息的前30个字符）
+                    title = message[:30] if message else "新对话"
+                    if len(message) > 30:
+                        title += "..."
+                    
+                    print("=" * 80)
+                    print(f"💾 [CHAT_STREAM] 准备保存聊天记录")
+                    print(f"💾 [CHAT_STREAM] title={title}")
+                    print(f"💾 [CHAT_STREAM] messages_count={len(messages_list)}")
+                    print(f"💾 [CHAT_STREAM] chat_id={chat_id_ref[0]}")
+                    print("=" * 80)
+                    
+                    saved_chat_id = chat_history_manager.create_or_update_chat(
+                        user_id=user_id,
+                        title=title,
+                        messages=messages_list,
+                        chat_id=chat_id_ref[0]
+                    )
+                    chat_id_ref[0] = saved_chat_id
+                    print(f"✅ [CHAT_STREAM] 成功保存聊天记录到数据库，chat_id: {saved_chat_id}")
+                    
+                    # 发送chat_id给前端
+                    event_data = json.dumps({"type": "chat_id", "chat_id": saved_chat_id, "session_id": sid})
+                    yield f"data: {event_data}\n\n"
+                except Exception as save_error:
+                    print(f"❌ [CHAT_STREAM] 保存聊天记录失败: {save_error}")
+                    import traceback
+                    traceback.print_exc()
+                    # 不中断流程，继续发送done事件
+                
+                # 记录模型使用情况
+                try:
+                    # 流式生成时，usage_metadata通常在最后一个chunk中，但我们已经处理完了
+                    # 使用usage_metadata_ref中存储的信息，如果没有则使用默认值
+                    usage_meta = usage_metadata_ref[0] if usage_metadata_ref[0] else {}
+                    
+                    print(f"💾 [CHAT_STREAM] 准备记录模型使用情况: model={MODEL_NAME}, duration={(end_time - start_time).total_seconds()}s")
+                    usage_tracker.log_model_usage(
+                        model_name=MODEL_NAME,
+                        start_time=start_time,
+                        end_time=end_time,
+                        usage_metadata={
+                            'prompt_tokens': usage_meta.get('prompt_tokens', 0),
+                            'completion_tokens': usage_meta.get('completion_tokens', 0),
+                            'total_tokens': usage_meta.get('total_tokens', 0)
+                        },
+                        user_input=message[:500] if len(message) > 500 else message,  # 限制长度
+                        model_response=full[:1000] if len(full) > 1000 else full,  # 限制长度
+                        function_call=""
+                    )
+                    print(f"✅ [CHAT_STREAM] 成功记录模型使用情况到数据库")
+                except Exception as usage_error:
+                    print(f"❌ [CHAT_STREAM] 记录模型使用情况失败: {usage_error}")
+                    import traceback
+                    traceback.print_exc()
+                    # 不中断流程
+                
                 event_data = json.dumps({"type": "done", "session_id": sid})
-                print(f"发送done事件: {event_data}")
+                print(f"📤 [CHAT_STREAM] 发送done事件")
                 yield f"data: {event_data}\n\n"
             except Exception as e:
-                print(f"流式生成过程中出错: {e}")
+                print(f"❌ [CHAT_STREAM] 流式生成过程中出错: {e}")
                 import traceback
                 traceback.print_exc()
+                
+                # 即使出错，也尝试保存已收集的消息
+                if messages_list:
+                    try:
+                        print(f"💾 [CHAT_STREAM] 尝试保存出错前的消息...")
+                        title = message[:30] if message else "新对话"
+                        if len(message) > 30:
+                            title += "..."
+                        saved_chat_id = chat_history_manager.create_or_update_chat(
+                            user_id=user_id,
+                            title=title,
+                            messages=messages_list,
+                            chat_id=chat_id_ref[0]
+                        )
+                        print(f"✅ [CHAT_STREAM] 已保存出错前的消息，chat_id: {saved_chat_id}")
+                    except Exception as save_err:
+                        print(f"❌ [CHAT_STREAM] 保存出错前的消息也失败: {save_err}")
+                
                 event_data = json.dumps({"type": "error", "error": str(e)})
-                print(f"发送error事件: {event_data}")
+                print(f"📤 [CHAT_STREAM] 发送error事件")
                 yield f"data: {event_data}\n\n"
         
         # 添加一个小的延迟，确保初始响应被发送
@@ -368,42 +778,20 @@ async def chat_stream(message: str, type: str = "general", session_id: Optional[
         raise HTTPException(status_code=500, detail=f"处理流式聊天请求失败: {str(e)}")
 
 @app.get("/api/chat/history")
-async def get_chat_history():
-    """获取聊天历史记录"""
+async def get_chat_history(page: int = 1, page_size: int = 20, user_id: str = "default"):
+    """获取聊天历史记录列表（分页）"""
     try:
-        # 这里应该从数据库获取实际的聊天历史
-        # 目前返回模拟数据
-        mock_history = [
-            {
-                "id": "1",
-                "title": "关于AI技术的讨论",
-                "date": "2023-11-15 14:30",
-                "type": "science",
-                "message_count": 8
-            },
-            {
-                "id": "2",
-                "title": "科普播客内容生成",
-                "date": "2023-11-14 16:45",
-                "type": "science",
-                "message_count": 12
-            },
-            {
-                "id": "3",
-                "title": "睡前故事创作",
-                "date": "2023-11-13 10:20",
-                "type": "bedtime",
-                "message_count": 6
-            },
-            {
-                "id": "4",
-                "title": "笑话内容生成",
-                "date": "2023-11-12 09:15",
-                "type": "jokes",
-                "message_count": 5
-            },
-        ]
-        return {"history": mock_history}
+        result = chat_history_manager.get_chat_list(
+            user_id=user_id,
+            page=page,
+            page_size=page_size
+        )
+        return {
+            "history": result["data"],
+            "total": result["total"],
+            "page": result["page"],
+            "page_size": result["page_size"]
+        }
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"获取聊天历史失败: {str(e)}")
 
@@ -411,40 +799,105 @@ async def get_chat_history():
 async def get_chat_session(session_id: str):
     """获取特定会话的聊天记录"""
     try:
-        # 这里应该从数据库获取实际的会话记录
-        # 目前返回模拟数据
-        if session_id == "1":
-            mock_messages = [
-                {
-                    "id": "1",
-                    "type": "user",
-                    "content": "请帮我生成一个关于人工智能的科普播客",
-                    "timestamp": "14:30:00",
-                },
-                {
-                    "id": "2",
-                    "type": "ai",
-                    "content": "好的，我来为您生成一个关于人工智能的科普播客。您希望重点介绍AI的哪个方面呢？比如：\n1. AI的发展历程\n2. 当前AI技术的应用\n3. AI的未来发展趋势\n4. AI的伦理问题",
-                    "timestamp": "14:30:15",
-                },
-                {
-                    "id": "3",
-                    "type": "user",
-                    "content": "我想了解AI在日常生活中的应用",
-                    "timestamp": "14:31:00",
-                },
-                {
-                    "id": "4",
-                    "type": "ai",
-                    "content": "AI在日常生活中的应用非常广泛，包括：\n\n1. 智能手机助手：如Siri、Google Assistant\n2. 推荐系统：电商平台、视频平台的个性化推荐\n3. 智能家居：语音控制家电、自动化场景\n4. 导航应用：实时路况分析、最优路线规划\n\n这些应用大大提高了我们的生活便利性...",
-                    "timestamp": "14:31:20",
-                },
-            ]
-            return {"messages": mock_messages}
-        else:
-            return {"messages": []}
+        chat_id = int(session_id)
+        chat_detail = chat_history_manager.get_chat_detail(chat_id)
+        
+        if not chat_detail:
+            raise HTTPException(status_code=404, detail="聊天记录不存在")
+        
+        # 格式化消息，确保包含id字段
+        formatted_messages = []
+        for idx, msg in enumerate(chat_detail["messages"], 1):
+            formatted_messages.append({
+                "id": str(idx),
+                "type": msg.get("type", "user"),
+                "content": msg.get("content", ""),
+                "timestamp": msg.get("timestamp", "")
+            })
+        
+        return {
+            "messages": formatted_messages,
+            "title": chat_detail["title"],
+            "created_at": chat_detail["created_at"],
+            "updated_at": chat_detail["updated_at"]
+        }
+    except ValueError:
+        raise HTTPException(status_code=400, detail="无效的会话ID")
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"获取会话记录失败: {str(e)}")
+
+@app.post("/api/chat/history/save")
+async def save_chat_history(request: Dict[str, Any]):
+    """保存聊天记录"""
+    try:
+        user_id = request.get("user_id", "default")
+        title = request.get("title", "新对话")
+        messages = request.get("messages", [])
+        chat_id = request.get("chat_id")
+        
+        if not messages:
+            raise HTTPException(status_code=400, detail="消息列表不能为空")
+        
+        result_id = chat_history_manager.create_or_update_chat(
+            user_id=user_id,
+            title=title,
+            messages=messages,
+            chat_id=chat_id
+        )
+        
+        return {
+            "success": True,
+            "chat_id": result_id,
+            "message": "聊天记录保存成功"
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"保存聊天记录失败: {str(e)}")
+
+@app.delete("/api/chat/history/{chat_id}")
+async def delete_chat_history(chat_id: int, hard_delete: bool = False):
+    """删除聊天记录"""
+    try:
+        success = chat_history_manager.delete_chat(chat_id, hard_delete=hard_delete)
+        
+        if not success:
+            raise HTTPException(status_code=404, detail="聊天记录不存在")
+        
+        return {
+            "success": True,
+            "message": "聊天记录删除成功"
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"删除聊天记录失败: {str(e)}")
+
+@app.delete("/api/chat/history")
+async def delete_chat_histories(request: Dict[str, Any]):
+    """批量删除聊天记录"""
+    try:
+        chat_ids = request.get("chat_ids", [])
+        hard_delete = request.get("hard_delete", False)
+        
+        if not chat_ids:
+            raise HTTPException(status_code=400, detail="聊天记录ID列表不能为空")
+        
+        # 转换为整数列表
+        try:
+            chat_ids_int = [int(cid) for cid in chat_ids]
+        except ValueError:
+            raise HTTPException(status_code=400, detail="无效的聊天记录ID")
+        
+        count = chat_history_manager.delete_chats(chat_ids_int, hard_delete=hard_delete)
+        
+        return {
+            "success": True,
+            "deleted_count": count,
+            "message": f"成功删除 {count} 条聊天记录"
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"批量删除聊天记录失败: {str(e)}")
 
 @app.post("/api/podcasts/generate")
 async def generate_podcast(request: PodcastGenerateRequest, background_tasks: BackgroundTasks):
@@ -1110,5 +1563,6 @@ if __name__ == "__main__":
         host="0.0.0.0",
         port=5000,
         reload=True,
-        log_level="info"
+        log_level="info",
+        reload_dirs=[backend_dir]
     )

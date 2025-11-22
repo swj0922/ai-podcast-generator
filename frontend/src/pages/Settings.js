@@ -14,7 +14,7 @@ import {
   Upload,
   Row,
   Col,
-  Typography
+  
 } from 'antd';
 import { 
   SaveOutlined, 
@@ -39,49 +39,7 @@ const Settings = () => {
   const [audioForm] = Form.useForm();
   const [systemForm] = Form.useForm();
 
-  // 获取设置（从后端拉取数据库设置，其余保持默认）
-  const fetchSettings = async () => {
-    setLoading(true);
-    try {
-      const response = await axios.get('/api/settings');
-      const settings = response.data || {};
-      const db = settings.database || {
-        host: 'localhost',
-        port: 3306,
-        username: 'root',
-        password: '',
-        database: '',
-      };
-      dbForm.setFieldsValue(db);
-      // 其他设置默认值
-      aiForm.setFieldsValue({
-        apiKey: '',
-        model: 'gpt-3.5-turbo',
-        temperature: 0.7,
-        maxTokens: 1000,
-        provider: 'openai',
-      });
-      audioForm.setFieldsValue({
-        voiceProvider: 'azure',
-        voiceId: 'zh-CN-XiaoxiaoNeural',
-        speed: 1.0,
-        pitch: 0,
-        volume: 1.0,
-        outputFormat: 'mp3',
-      });
-      systemForm.setFieldsValue({
-        autoSave: true,
-        theme: 'light',
-        language: 'zh-CN',
-        logLevel: 'info',
-        maxFileSize: 100,
-      });
-      setLoading(false);
-    } catch (error) {
-      message.error('获取设置失败');
-      setLoading(false);
-    }
-  };
+  
 
   // 保存数据库设置
   const saveDatabaseSettings = async (values) => {
@@ -238,8 +196,50 @@ const Settings = () => {
 
   // 初始化
   useEffect(() => {
+    const fetchSettings = async () => {
+      setLoading(true);
+      try {
+        const response = await axios.get('/api/settings');
+        const settings = response.data || {};
+        const db = settings.database || {
+          host: 'localhost',
+          port: 3306,
+          username: 'root',
+          password: '',
+          database: '',
+        };
+        dbForm.setFieldsValue(db);
+        aiForm.setFieldsValue({
+          apiKey: '',
+          model: 'gpt-3.5-turbo',
+          temperature: 0.7,
+          maxTokens: 1000,
+          provider: 'openai',
+        });
+        audioForm.setFieldsValue({
+          voiceProvider: 'azure',
+          voiceId: 'zh-CN-XiaoxiaoNeural',
+          speed: 1.0,
+          pitch: 0,
+          volume: 1.0,
+          outputFormat: 'mp3',
+        });
+        systemForm.setFieldsValue({
+          autoSave: true,
+          theme: 'light',
+          language: 'zh-CN',
+          logLevel: 'info',
+          maxFileSize: 100,
+        });
+        setLoading(false);
+      } catch (error) {
+        message.error('获取设置失败');
+        setLoading(false);
+      }
+    };
+
     fetchSettings();
-  }, [fetchSettings]);
+  }, [dbForm, aiForm, audioForm, systemForm]);
 
   return (
     <div>
