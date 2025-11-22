@@ -5,6 +5,7 @@ body {
     sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  background-color: #f5f5f5;
 }
 
 code {
@@ -12,12 +13,45 @@ code {
     monospace;
 }
 
-.logo {
-  height: 32px;
-  margin: 16px;
-  background: rgba(255, 255, 255, 0.3);
+/* Custom Scrollbar for Webkit browsers */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
 }
 
-.site-layout .site-layout-background {
-  background: #fff;
+::-webkit-scrollbar-track {
+  background: transparent; 
+}
+
+::-webkit-scrollbar-thumb {
+  background: #ccc; 
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #999; 
+}
+
+/* Chat History Item Styles */
+.history-item {
+  transition: all 0.2s ease;
+}
+
+.history-item:hover {
+  background-color: rgba(0, 0, 0, 0.02);
+}
+
+.history-item .delete-btn {
+  opacity: 0;
+  transition: opacity 0.2s ease;
+  display: block !important; /* Override inline style display:none base */
+}
+
+.history-item:hover .delete-btn {
+  opacity: 1;
+}
+
+/* Override Ant Design Layout transition for smoother collapse */
+.ant-layout-sider, .ant-layout-sider-children {
+  transition: all 0.2s ease-in-out;
 }

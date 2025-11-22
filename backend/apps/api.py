@@ -1466,7 +1466,15 @@ async def execute_query(req: QueryRequest):
 @app.get("/api/settings")
 async def get_settings():
     try:
+        from backend.core.settings_manager import settings_manager
+        
         db = _get_db_config()
+        ai_settings = settings_manager.get_ai_settings()
+        audio_settings = settings_manager.get_audio_settings()
+        
+        # 不返回敏感信息
+        ai_settings["api_key"] = ""
+        
         return {
             "database": {
                 "host": db["host"],
@@ -1474,7 +1482,9 @@ async def get_settings():
                 "username": db["user"],
                 "password": "",
                 "database": db["database"],
-            }
+            },
+            "ai": ai_settings,
+            "audio": audio_settings
         }
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"获取设置失败: {e}")
@@ -1485,6 +1495,24 @@ class SaveDatabaseSettings(BaseModel):
     username: str
     password: str | None = None
     database: str
+
+class SaveAISettings(BaseModel):
+    provider: str
+    model: str
+    api_key: str = ""
+    temperature: float = 0.7
+    max_tokens: int = 1000
+    base_url: str = ""
+
+class SaveAudioSettings(BaseModel):
+    tts_model: str = "qwen-tts-flash"
+    male_voice: str = "Ethan"
+    female_voice: str = "Cherry"
+    default_voice: str = "Cherry"
+    speed: float = 1.0
+    pitch: int = 0
+    volume: float = 1.0
+    output_format: str = "mp3"
 
 @app.post("/api/settings/database")
 async def save_database_settings(payload: SaveDatabaseSettings):
@@ -1508,6 +1536,73 @@ async def save_database_settings(payload: SaveDatabaseSettings):
         raise he
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"保存数据库设置失败: {e}")
+
+@app.post("/api/settings/ai")
+async def save_ai_settings(payload: SaveAISettings):
+    try:
+        from backend.core.settings_manager import settings_manager
+        
+        ai_settings = {
+            "provider": payload.provider,
+            "model": payload.model,
+            "api_key": payload.api_key,
+            "temperature": payload.temperature,
+            "max_tokens": payload.max_tokens,
+            "base_url": payload.base_url
+        }
+        
+        success = settings_manager.save_ai_settings(ai_settings)
+        if success:
+            return {"success": True, "message": "AI设置已保存"}
+        else:
+            raise HTTPException(status_code=500, detail="保存AI设置失败")
+    except HTTPException as he:
+        raise he
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"保存AI设置失败: {e}")
+
+@app.post("/api/settings/audio")
+async def save_audio_settings(payload: SaveAudioSettings):
+    try:
+        from backend.core.settings_manager import settings_manager
+        
+        audio_settings = {
+            "tts_model": payload.tts_model,
+            "male_voice": payload.male_voice,
+            "female_voice": payload.female_voice,
+            "default_voice": payload.default_voice,
+            "speed": payload.speed,
+            "pitch": payload.pitch,
+            "volume": payload.volume,
+            "output_format": payload.output_format
+        }
+        
+        success = settings_manager.save_audio_settings(audio_settings)
+        if success:
+            return {"success": True, "message": "音频设置已保存"}
+        else:
+            raise HTTPException(status_code=500, detail="保存音频设置失败")
+    except HTTPException as he:
+        raise he
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"保存音频设置失败: {e}")
+
+@app.post("/api/settings/test-ai")
+async def test_ai_connection():
+    try:
+        from backend.core.settings_manager import settings_manager
+        ai_settings = settings_manager.get_ai_settings()
+        
+        # 简单验证配置是否完整
+        if not ai_settings.get("api_key"):
+            return {"success": False, "message": "API密钥未配置"}
+        
+        if not ai_settings.get("model"):
+            return {"success": False, "message": "模型未选择"}
+        
+        return {"success": True, "message": "AI配置验证通过"}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"测试AI连接失败: {e}")
 
 # 启动服务器
 if __name__ == "__main__":

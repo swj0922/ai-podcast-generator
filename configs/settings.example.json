@@ -1,0 +1,21 @@
+{
+  "ai": {
+    "provider": "google",
+    "model": "gemini-2.5-flash",
+    "api_key": "your-api-key-here",
+    "temperature": 0.7,
+    "max_tokens": 1000,
+    "base_url": ""
+  },
+  "audio": {
+    "tts_model": "qwen-tts-flash",
+    "male_voice": "Ethan",
+    "female_voice": "Cherry",
+    "default_voice": "Cherry",
+    "speed": 1.0,
+    "pitch": 0,
+    "volume": 1.0,
+    "output_format": "mp3"
+  }
+}
+

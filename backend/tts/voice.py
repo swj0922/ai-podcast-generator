@@ -89,14 +89,33 @@ def parse_broadcast_content(file_path):
     except Exception as e:
         raise e
 
-def text_to_speech(text, voice_name, output_filename):
+def text_to_speech(text, voice_name=None, output_filename=None, model=None):
+    """
+    文本转语音
+    
+    Args:
+        text: 要转换的文本
+        voice_name: 音色名称，如果为None则使用配置的默认音色
+        output_filename: 输出文件名
+        model: TTS模型，如果为None则使用配置的默认模型
+    """
+    from backend.core.settings_manager import settings_manager
+    
     rate_limiter.wait_if_needed()
     init_dashscope_api_key()
+    
+    # 如果未指定，从配置读取
+    if voice_name is None or model is None:
+        tts_config = settings_manager.get_tts_config()
+        if voice_name is None:
+            voice_name = tts_config.get('default_voice', 'Cherry')
+        if model is None:
+            model = tts_config.get('model', 'qwen-tts-flash')
+    
     callback = MyCallback(output_filename)
     try:
         qwen_tts_realtime = QwenTtsRealtime(
-            #model='qwen-tts-realtime',
-            model='qwen-tts-flash',
+            model=model,
             callback=callback,
         )
         qwen_tts_realtime.connect()
@@ -133,21 +152,34 @@ def merge_audio_files(audio_files, output_filename):
         raise e
 
 def process_broadcast_to_speech(broadcast_file_path, output_dir=os.path.join('data','output','audio')):
+    """
+    处理播客脚本，将其转换为语音
+    会自动从配置中读取男生和女生的音色设置
+    """
+    from backend.core.settings_manager import settings_manager
+    
     if not os.path.exists(output_dir):
         os.makedirs(output_dir)
     try:
+        # 获取音色配置
+        tts_config = settings_manager.get_tts_config()
+        male_voice = tts_config.get('male_voice', 'Ethan')
+        female_voice = tts_config.get('female_voice', 'Cherry')
+        tts_model = tts_config.get('model', 'qwen-tts-flash')
+        
         dialogue_segments = parse_broadcast_content(broadcast_file_path)
         audio_files = []
         for i, (speaker, text) in enumerate(dialogue_segments):
             if speaker == '男生':
-                voice_name = 'Ethan'
+                voice_name = male_voice
             elif speaker == '女生':
-                voice_name = 'Cherry'
+                voice_name = female_voice
             else:
-                voice_name = 'Ethan'
+                voice_name = female_voice  # 默认使用女生音色
+            
             output_filename = os.path.join(output_dir, f'{speaker}_{i+1:03d}.pcm')
             try:
-                text_to_speech(text, voice_name, output_filename)
+                text_to_speech(text, voice_name, output_filename, model=tts_model)
                 audio_files.append(output_filename)
             except Exception as e:
                 continue
@@ -160,9 +192,23 @@ def process_broadcast_to_speech(broadcast_file_path, output_dir=os.path.join('da
     except Exception as e:
         raise e
 
-def script_to_final_audio(script_path, voice_name='Cherry'):
+def script_to_final_audio(script_path, voice_name=None):
+    """
+    将脚本文件转换为最终音频
+    
+    Args:
+        script_path: 脚本文件路径
+        voice_name: 音色名称，如果为None则使用配置的默认音色
+    """
     from backend.tts.voice import text_file_to_speech
     from backend.audio.pcmtomp3 import pcm_to_wav
+    from backend.core.settings_manager import settings_manager
+    
+    # 如果未指定音色，从配置读取
+    if voice_name is None:
+        tts_config = settings_manager.get_tts_config()
+        voice_name = tts_config.get('default_voice', 'Cherry')
+    
     pcm_path = text_file_to_speech(script_path, voice_name=voice_name)
     if not os.path.isabs(pcm_path):
         pcm_path = os.path.abspath(pcm_path)

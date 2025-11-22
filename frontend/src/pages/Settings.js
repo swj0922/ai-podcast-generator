@@ -4,7 +4,6 @@ import {
   Form, 
   Input, 
   Button, 
-  Switch, 
   Select, 
   InputNumber, 
   message, 
@@ -21,7 +20,6 @@ import {
   DatabaseOutlined, 
   RobotOutlined,
   AudioOutlined,
-  SettingOutlined,
   UploadOutlined,
   CloudUploadOutlined
 } from '@ant-design/icons';
@@ -37,9 +35,6 @@ const Settings = () => {
   const [dbForm] = Form.useForm();
   const [aiForm] = Form.useForm();
   const [audioForm] = Form.useForm();
-  const [systemForm] = Form.useForm();
-
-  
 
   // 保存数据库设置
   const saveDatabaseSettings = async (values) => {
@@ -58,16 +53,20 @@ const Settings = () => {
   const saveAISettings = async (values) => {
     setLoading(true);
     try {
-      // 这里应该调用实际的API
-      // await axios.post('/api/settings/ai', values);
-      
-      // 模拟保存
-      setTimeout(() => {
-        message.success('AI设置保存成功');
-        setLoading(false);
-      }, 1000);
+      // 转换字段名以匹配后端API
+      const payload = {
+        provider: values.provider,
+        model: values.model,
+        api_key: values.apiKey || '',
+        temperature: values.temperature || 0.7,
+        max_tokens: values.maxTokens || 1000,
+        base_url: values.baseUrl || ''
+      };
+      await axios.post('/api/settings/ai', payload);
+      message.success('AI设置保存成功');
+      setLoading(false);
     } catch (error) {
-      message.error('AI设置保存失败');
+      message.error('AI设置保存失败: ' + (error.response?.data?.detail || error.message));
       setLoading(false);
     }
   };
@@ -76,34 +75,22 @@ const Settings = () => {
   const saveAudioSettings = async (values) => {
     setLoading(true);
     try {
-      // 这里应该调用实际的API
-      // await axios.post('/api/settings/audio', values);
-      
-      // 模拟保存
-      setTimeout(() => {
-        message.success('音频设置保存成功');
-        setLoading(false);
-      }, 1000);
-    } catch (error) {
-      message.error('音频设置保存失败');
+      // 转换字段名以匹配后端API
+      const payload = {
+        tts_model: values.ttsModel || 'qwen-tts-flash',
+        male_voice: values.maleVoice || 'Ethan',
+        female_voice: values.femaleVoice || 'Cherry',
+        default_voice: values.defaultVoice || 'Cherry',
+        speed: values.speed || 1.0,
+        pitch: values.pitch || 0,
+        volume: values.volume || 1.0,
+        output_format: values.outputFormat || 'mp3'
+      };
+      await axios.post('/api/settings/audio', payload);
+      message.success('音频设置保存成功');
       setLoading(false);
-    }
-  };
-
-  // 保存系统设置
-  const saveSystemSettings = async (values) => {
-    setLoading(true);
-    try {
-      // 这里应该调用实际的API
-      // await axios.post('/api/settings/system', values);
-      
-      // 模拟保存
-      setTimeout(() => {
-        message.success('系统设置保存成功');
-        setLoading(false);
-      }, 1000);
     } catch (error) {
-      message.error('系统设置保存失败');
+      message.error('音频设置保存失败: ' + (error.response?.data?.detail || error.message));
       setLoading(false);
     }
   };
@@ -137,16 +124,15 @@ const Settings = () => {
   const testAIConnection = async () => {
     setLoading(true);
     try {
-      // 这里应该调用实际的API
-      // const response = await axios.post('/api/settings/test-ai');
-      
-      // 模拟测试
-      setTimeout(() => {
-        message.success('AI服务连接测试成功');
-        setLoading(false);
-      }, 1500);
+      const response = await axios.post('/api/settings/test-ai');
+      if (response.data?.success) {
+        message.success(response.data.message || 'AI服务连接测试成功');
+      } else {
+        message.warning(response.data.message || 'AI服务连接测试未通过');
+      }
+      setLoading(false);
     } catch (error) {
-      message.error('AI服务连接测试失败');
+      message.error('AI服务连接测试失败: ' + (error.response?.data?.detail || error.message));
       setLoading(false);
     }
   };
@@ -161,7 +147,6 @@ const Settings = () => {
         if (settings.database) dbForm.setFieldsValue(settings.database);
         if (settings.ai) aiForm.setFieldsValue(settings.ai);
         if (settings.audio) audioForm.setFieldsValue(settings.audio);
-        if (settings.system) systemForm.setFieldsValue(settings.system);
         
         message.success('设置导入成功');
       } catch (error) {
@@ -178,7 +163,6 @@ const Settings = () => {
       database: dbForm.getFieldsValue(),
       ai: aiForm.getFieldsValue(),
       audio: audioForm.getFieldsValue(),
-      system: systemForm.getFieldsValue(),
     };
     
     const dataStr = JSON.stringify(settings, null, 2);
@@ -201,6 +185,8 @@ const Settings = () => {
       try {
         const response = await axios.get('/api/settings');
         const settings = response.data || {};
+        
+        // 设置数据库配置
         const db = settings.database || {
           host: 'localhost',
           port: 3306,
@@ -209,37 +195,56 @@ const Settings = () => {
           database: '',
         };
         dbForm.setFieldsValue(db);
-        aiForm.setFieldsValue({
-          apiKey: '',
-          model: 'gpt-3.5-turbo',
-          temperature: 0.7,
-          maxTokens: 1000,
+        
+        // 设置AI配置
+        const ai = settings.ai || {
           provider: 'openai',
+          model: 'gpt-3.5-turbo',
+          api_key: '',
+          temperature: 0.7,
+          max_tokens: 1000,
+          base_url: ''
+        };
+        aiForm.setFieldsValue({
+          provider: ai.provider,
+          model: ai.model,
+          apiKey: ai.api_key,
+          temperature: ai.temperature,
+          maxTokens: ai.max_tokens,
+          baseUrl: ai.base_url
         });
-        audioForm.setFieldsValue({
-          voiceProvider: 'azure',
-          voiceId: 'zh-CN-XiaoxiaoNeural',
+        
+        // 设置音频配置
+        const audio = settings.audio || {
+          tts_model: 'qwen-tts-flash',
+          male_voice: 'Ethan',
+          female_voice: 'Cherry',
+          default_voice: 'Cherry',
           speed: 1.0,
           pitch: 0,
           volume: 1.0,
-          outputFormat: 'mp3',
+          output_format: 'mp3'
+        };
+        audioForm.setFieldsValue({
+          ttsModel: audio.tts_model,
+          maleVoice: audio.male_voice,
+          femaleVoice: audio.female_voice,
+          defaultVoice: audio.default_voice,
+          speed: audio.speed,
+          pitch: audio.pitch,
+          volume: audio.volume,
+          outputFormat: audio.output_format
         });
-        systemForm.setFieldsValue({
-          autoSave: true,
-          theme: 'light',
-          language: 'zh-CN',
-          logLevel: 'info',
-          maxFileSize: 100,
-        });
+        
         setLoading(false);
       } catch (error) {
-        message.error('获取设置失败');
+        message.error('获取设置失败: ' + (error.response?.data?.detail || error.message));
         setLoading(false);
       }
     };
 
     fetchSettings();
-  }, [dbForm, aiForm, audioForm, systemForm]);
+  }, [dbForm, aiForm, audioForm]);
 
   return (
     <div>
@@ -349,6 +354,7 @@ const Settings = () => {
                   >
                     <Select placeholder="请选择AI提供商">
                       <Option value="openai">OpenAI</Option>
+                      <Option value="google">Google Gemini</Option>
                       <Option value="azure">Azure OpenAI</Option>
                       <Option value="baidu">百度文心</Option>
                       <Option value="ali">阿里通义千问</Option>
@@ -364,7 +370,11 @@ const Settings = () => {
                     <Select placeholder="请选择AI模型">
                       <Option value="gpt-3.5-turbo">GPT-3.5 Turbo</Option>
                       <Option value="gpt-4">GPT-4</Option>
-                      <Option value="text-davinci-003">Text Davinci 003</Option>
+                      <Option value="gpt-4o">GPT-4o</Option>
+                      <Option value="gemini-2.5-flash">Gemini 2.5 Flash</Option>
+                      <Option value="gemini-pro">Gemini Pro</Option>
+                      <Option value="claude-3-opus">Claude 3 Opus</Option>
+                      <Option value="claude-3-sonnet">Claude 3 Sonnet</Option>
                     </Select>
                   </Form.Item>
                 </Col>
@@ -383,8 +393,18 @@ const Settings = () => {
               <Row gutter={16}>
                 <Col span={12}>
                   <Form.Item
+                    name="baseUrl"
+                    label="API基础URL（可选）"
+                  >
+                    <Input placeholder="例如: https://api.openai.com/v1" />
+                  </Form.Item>
+                </Col>
+              </Row>
+              <Row gutter={16}>
+                <Col span={12}>
+                  <Form.Item
                     name="temperature"
-                    label="创造性"
+                    label="创造性（Temperature）"
                     rules={[{ type: 'number', min: 0, max: 1, message: '创造性值应在0-1之间' }]}
                   >
                     <InputNumber min={0} max={1} step={0.1} style={{ width: '100%' }} placeholder="0.7" />
@@ -394,9 +414,9 @@ const Settings = () => {
                   <Form.Item
                     name="maxTokens"
                     label="最大令牌数"
-                    rules={[{ type: 'number', min: 100, max: 4000, message: '最大令牌数应在100-4000之间' }]}
+                    rules={[{ type: 'number', min: 100, max: 8000, message: '最大令牌数应在100-8000之间' }]}
                   >
-                    <InputNumber min={100} max={4000} style={{ width: '100%' }} placeholder="1000" />
+                    <InputNumber min={100} max={8000} style={{ width: '100%' }} placeholder="1000" />
                   </Form.Item>
                 </Col>
               </Row>
@@ -426,29 +446,58 @@ const Settings = () => {
               <Row gutter={16}>
                 <Col span={12}>
                   <Form.Item
-                    name="voiceProvider"
-                    label="语音提供商"
-                    rules={[{ required: true, message: '请选择语音提供商' }]}
+                    name="ttsModel"
+                    label="TTS模型"
+                    rules={[{ required: true, message: '请选择TTS模型' }]}
                   >
-                    <Select placeholder="请选择语音提供商">
-                      <Option value="azure">Azure Speech</Option>
-                      <Option value="baidu">百度语音</Option>
-                      <Option value="ali">阿里语音</Option>
-                      <Option value="tencent">腾讯语音</Option>
+                    <Select placeholder="请选择TTS模型">
+                      <Option value="qwen-tts">Qwen TTS（标准版）</Option>
+                      <Option value="qwen-tts-flash">Qwen TTS Flash（快速版）</Option>
                     </Select>
                   </Form.Item>
                 </Col>
                 <Col span={12}>
                   <Form.Item
-                    name="voiceId"
-                    label="语音ID"
-                    rules={[{ required: true, message: '请选择语音' }]}
+                    name="defaultVoice"
+                    label="默认音色"
+                    rules={[{ required: true, message: '请选择默认音色' }]}
+                    tooltip="单一音色播客使用的默认音色"
                   >
-                    <Select placeholder="请选择语音">
-                      <Option value="zh-CN-XiaoxiaoNeural">晓晓(女)</Option>
-                      <Option value="zh-CN-YunxiNeural">云希(男)</Option>
-                      <Option value="zh-CN-YunyangNeural">云扬(男)</Option>
-                      <Option value="zh-CN-XiaoyiNeural">晓伊(女)</Option>
+                    <Select placeholder="请选择默认音色">
+                      <Option value="Cherry">Cherry（女声）</Option>
+                      <Option value="Ethan">Ethan（男声）</Option>
+                      <Option value="Nofish">Nofish（女声）</Option>
+                      <Option value="Jennifer">Jennifer（女声）</Option>
+                      <Option value="Ryan">Ryan（男声）</Option>
+                    </Select>
+                  </Form.Item>
+                </Col>
+              </Row>
+              <Row gutter={16}>
+                <Col span={12}>
+                  <Form.Item
+                    name="femaleVoice"
+                    label="女生音色"
+                    rules={[{ required: true, message: '请选择女生音色' }]}
+                    tooltip="对话式播客中女生角色使用的音色"
+                  >
+                    <Select placeholder="请选择女生音色">
+                      <Option value="Cherry">Cherry</Option>
+                      <Option value="Nofish">Nofish</Option>
+                      <Option value="Jennifer">Jennifer</Option>
+                    </Select>
+                  </Form.Item>
+                </Col>
+                <Col span={12}>
+                  <Form.Item
+                    name="maleVoice"
+                    label="男生音色"
+                    rules={[{ required: true, message: '请选择男生音色' }]}
+                    tooltip="对话式播客中男生角色使用的音色"
+                  >
+                    <Select placeholder="请选择男生音色">
+                      <Option value="Ethan">Ethan</Option>
+                      <Option value="Ryan">Ryan</Option>
                     </Select>
                   </Form.Item>
                 </Col>
@@ -494,86 +543,6 @@ const Settings = () => {
                       <Option value="wav">WAV</Option>
                       <Option value="ogg">OGG</Option>
                     </Select>
-                  </Form.Item>
-                </Col>
-              </Row>
-              <Divider />
-              <Row>
-                <Col span={24}>
-                  <Form.Item>
-                    <Button type="primary" htmlType="submit" icon={<SaveOutlined />} loading={loading}>
-                      保存设置
-                    </Button>
-                  </Form.Item>
-                </Col>
-              </Row>
-            </Form>
-          </TabPane>
-          <TabPane tab={<span><SettingOutlined />系统设置</span>} key="4">
-            <Form
-              form={systemForm}
-              layout="vertical"
-              onFinish={saveSystemSettings}
-            >
-              <Row gutter={16}>
-                <Col span={12}>
-                  <Form.Item
-                    name="autoSave"
-                    label="自动保存"
-                    valuePropName="checked"
-                  >
-                    <Switch />
-                  </Form.Item>
-                </Col>
-                <Col span={12}>
-                  <Form.Item
-                    name="theme"
-                    label="主题"
-                    rules={[{ required: true, message: '请选择主题' }]}
-                  >
-                    <Select placeholder="请选择主题">
-                      <Option value="light">浅色</Option>
-                      <Option value="dark">深色</Option>
-                    </Select>
-                  </Form.Item>
-                </Col>
-              </Row>
-              <Row gutter={16}>
-                <Col span={12}>
-                  <Form.Item
-                    name="language"
-                    label="语言"
-                    rules={[{ required: true, message: '请选择语言' }]}
-                  >
-                    <Select placeholder="请选择语言">
-                      <Option value="zh-CN">简体中文</Option>
-                      <Option value="en-US">English</Option>
-                    </Select>
-                  </Form.Item>
-                </Col>
-                <Col span={12}>
-                  <Form.Item
-                    name="logLevel"
-                    label="日志级别"
-                    rules={[{ required: true, message: '请选择日志级别' }]}
-                  >
-                    <Select placeholder="请选择日志级别">
-                      <Option value="debug">调试</Option>
-                      <Option value="info">信息</Option>
-                      <Option value="warning">警告</Option>
-                      <Option value="error">错误</Option>
-                    </Select>
-                  </Form.Item>
-                </Col>
-              </Row>
-              <Row gutter={16}>
-                <Col span={12}>
-                  <Form.Item
-                    name="maxFileSize"
-                    label="最大文件大小(MB)"
-                    rules={[{ type: 'number', min: 1, max: 1000, message: '文件大小应在1-1000MB之间' }]}
-                  >
-                    <InputNumber min={1} max={1000} style={{ width: '100%' }} placeholder="100" />
                   </Form.Item>
                 </Col>
               </Row>
