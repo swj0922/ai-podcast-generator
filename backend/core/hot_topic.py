@@ -7,15 +7,6 @@ import requests
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
-# 导入Prometheus监控模块
-try:
-    from backend.monitoring.prometheus import monitor_function_usage, metrics
-    PROMETHEUS_AVAILABLE = True
-except ImportError:
-    print("警告：未找到prometheus_metrics模块，监控功能将不可用")
-    PROMETHEUS_AVAILABLE = False
-
-
 # 设置了HTTP请求的重试策略：最多重试3次，重试间隔0.5秒，对于400-600状态码的请求会进行重试
 RETRIES = Retry(total=3,
                 backoff_factor=0.5,
@@ -39,7 +30,6 @@ def request_session():
 
 
 # 向今日头条API发送请求获取热门话题
-@monitor_function_usage('hot_topic_search') if PROMETHEUS_AVAILABLE else lambda func: func
 def get_hot_topic(num=10):
     items = []
     resp = None

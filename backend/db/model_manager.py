@@ -12,14 +12,6 @@ from dotenv import load_dotenv
 # 加载环境变量
 load_dotenv()
 
-# 导入Prometheus监控模块
-try:
-    from backend.monitoring.prometheus import monitor_model_call, metrics
-    PROMETHEUS_AVAILABLE = True
-except ImportError:
-    print("警告：未找到prometheus_metrics模块，监控功能将不可用")
-    PROMETHEUS_AVAILABLE = False
-
 class BaseModel(ABC):
     """模型基类，定义所有模型必须实现的接口"""
     
@@ -68,7 +60,6 @@ class GeminiModel(BaseModel):
             print("错误：未安装openai库，请运行 pip install openai")
             sys.exit(1)
     
-    @monitor_model_call('model_name') if PROMETHEUS_AVAILABLE else lambda func: func
     def generate_content(self, prompt: str, temperature: float = 0.7, max_tokens: int = 32000) -> str:
         """使用Gemini生成内容"""
         try:
@@ -111,7 +102,6 @@ class GeminiModel(BaseModel):
         except Exception as e:
             yield ""
     
-    @monitor_model_call('model_name') if PROMETHEUS_AVAILABLE else lambda func: func
     def generate_content_with_tools(self, contents: List[Dict], tools: List[Dict], temperature: float = 0.7, max_tokens: int = 32000) -> Dict[str, Any]:
         """使用Gemini和工具生成内容"""
         try:
@@ -231,7 +221,6 @@ class DoubaoModel(BaseModel):
             print("错误：未安装openai库，请运行 pip install openai")
             sys.exit(1)
     
-    @monitor_model_call('model_name') if PROMETHEUS_AVAILABLE else lambda func: func
     def generate_content(self, prompt: str, temperature: float = 0.7, max_tokens: int = 32000) -> str:
         """使用Doubao生成内容"""
         try:
@@ -274,7 +263,6 @@ class DoubaoModel(BaseModel):
         except Exception as e:
             yield ""
     
-    @monitor_model_call('model_name') if PROMETHEUS_AVAILABLE else lambda func: func
     def generate_content_with_tools(self, contents: List[Dict], tools: List[Dict], temperature: int = 0.7, max_tokens: int = 32000) -> Dict[str, Any]:
         """使用Doubao和工具生成内容"""
         try:
@@ -394,7 +382,6 @@ class QwenModel(BaseModel):
             print(f"初始化通义千问客户端失败: {e}")
             sys.exit(1)
     
-    @monitor_model_call('model_name') if PROMETHEUS_AVAILABLE else lambda func: func
     def generate_content(self, prompt: str, temperature: float = 0.7, max_tokens: int = 32768) -> str:
         """使用Qwen生成内容"""
         try:
@@ -437,7 +424,6 @@ class QwenModel(BaseModel):
         except Exception as e:
             yield ""
     
-    @monitor_model_call('model_name') if PROMETHEUS_AVAILABLE else lambda func: func
     def generate_content_with_tools(self, contents: List[Dict], tools: List[Dict], temperature: int = 0.7, max_tokens: int = 32768) -> Dict[str, Any]:
         """使用Qwen和工具生成内容"""
         try:

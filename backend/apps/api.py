@@ -43,14 +43,6 @@ from backend.db.chat_history_manager import ChatHistoryManager
 # 导入模型使用跟踪器
 from backend.db.model_usage_tracker import ModelUsageTracker
 
-# 导入Prometheus指标监控
-try:
-    from backend.monitoring.prometheus import metrics, monitor_model_call, monitor_function_usage
-    PROMETHEUS_AVAILABLE = True
-except ImportError:
-    print("警告：未找到prometheus_metrics模块，监控功能将不可用")
-    PROMETHEUS_AVAILABLE = False
-
 # 从.env文件加载环境变量
 from dotenv import load_dotenv
 load_dotenv()
@@ -257,14 +249,6 @@ async def chat(request: ChatRequest):
         end_time = datetime.now()
         duration = (end_time - start_time).total_seconds()
         
-        # 记录指标
-        if PROMETHEUS_AVAILABLE:
-            try:
-                metrics.record_function_usage("chat_api")
-                metrics.record_api_request("chat", duration, True)
-            except Exception as e:
-                print(f"记录指标失败: {e}")
-        
         # 检查响应是否包含音频信息
         if isinstance(response, dict) and "audio" in response and "script" in response:
             # 如果是音频生成结果，返回包含音频信息的响应
@@ -280,13 +264,6 @@ async def chat(request: ChatRequest):
             session_id=session_id
         )
     except Exception as e:
-        # 记录错误指标
-        if PROMETHEUS_AVAILABLE:
-            try:
-                metrics.record_api_request("chat", 0, False)
-            except Exception:
-                pass
-        
         raise HTTPException(status_code=500, detail=f"处理聊天请求失败: {str(e)}")
 
 @app.get("/api/chat/stream")
@@ -935,13 +912,6 @@ async def generate_podcast(request: PodcastGenerateRequest, background_tasks: Ba
             request.description
         )
         
-        # 记录指标
-        if PROMETHEUS_AVAILABLE:
-            try:
-                metrics.record_function_usage("generate_podcast_api")
-            except Exception as e:
-                print(f"记录指标失败: {e}")
-        
         return {
             "podcast_id": podcast_id,
             "status": "处理中",
@@ -1028,13 +998,6 @@ async def process_podcast_generation(podcast_id: str, topic: str, podcast_type: 
                 "podcast_title": podcasts_db[podcast_id]["title"],
                 "file_path": final_audio
             }
-        
-        # 记录指标
-        if PROMETHEUS_AVAILABLE:
-            try:
-                metrics.record_function_usage(f"generate_{podcast_type}_podcast")
-            except Exception as e:
-                print(f"记录指标失败: {e}")
                 
     except Exception as e:
         # 更新错误状态
@@ -1548,15 +1511,6 @@ async def save_database_settings(payload: SaveDatabaseSettings):
 
 # 启动服务器
 if __name__ == "__main__":
-    # 启动Prometheus指标服务器
-    if PROMETHEUS_AVAILABLE:
-        try:
-            print("[Metrics] 正在启动Prometheus指标服务器...")
-            metrics.start_server(port=8000)
-            print("[Metrics] ✅ Prometheus指标服务器已启动在端口8000")
-        except Exception as e:
-            print(f"[Metrics] ⚠️ 启动指标服务器失败: {e}")
-    
     # 启动FastAPI服务器
     uvicorn.run(
         "api:app",

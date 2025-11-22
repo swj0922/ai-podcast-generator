@@ -17,14 +17,6 @@ from backend.core.broadcast import BroadcastGenerator
 from backend.tts.voice import process_broadcast_to_speech
 from backend.audio.pcmtomp3 import pcm_to_wav
 
-# 导入Prometheus监控模块
-try:
-    from backend.monitoring.prometheus import monitor_pipeline_step, monitor_function_usage, metrics
-    PROMETHEUS_AVAILABLE = True
-except ImportError:
-    print("警告：未找到prometheus_metrics模块，监控功能将不可用")
-    PROMETHEUS_AVAILABLE = False
-
 
 class PodcastPipeline:
     """播客制作完整流水线"""
@@ -50,7 +42,6 @@ class PodcastPipeline:
         print(f"播客制作流水线已初始化，输出目录：{self.output_dir}")
         print(f"使用的模型：{self.model_name}")
     
-    @monitor_pipeline_step('search_news') if PROMETHEUS_AVAILABLE else lambda func: func
     def step1_search_news(self, topic: str) -> str:
         """步骤1：对选定话题进行新闻搜索"""
         print("\n" + "="*50)
@@ -88,7 +79,6 @@ class PodcastPipeline:
             print(f"新闻搜索失败: {e}")
             return ""
     
-    @monitor_pipeline_step('generate_article') if PROMETHEUS_AVAILABLE else lambda func: func
     def step2_generate_article(self, search_file: str) -> str:
         """步骤2：将搜索结果生成新闻文章"""
         print("\n" + "="*50)
@@ -108,18 +98,6 @@ class PodcastPipeline:
             
             if output_path:
                 print(f"文章生成完成：{output_path}")
-                
-                # 记录文章内容长度
-                if PROMETHEUS_AVAILABLE:
-                    try:
-                        with open(output_path, 'r', encoding='utf-8') as f:
-                            content = f.read()
-                            characters = len(content)
-                            words = len(content.split())
-                            metrics.record_content_length('article', characters, words)
-                    except Exception as e:
-                        print(f"记录文章长度指标失败: {e}")
-                
                 return output_path
             else:
                 print("文章生成失败")
@@ -129,7 +107,6 @@ class PodcastPipeline:
             print(f"文章生成失败: {e}")
             return ""
     
-    @monitor_pipeline_step('generate_broadcast') if PROMETHEUS_AVAILABLE else lambda func: func
     def step3_generate_broadcast(self, article_file: str, language: str) -> str:
         """步骤3：将新闻文章转换为播客脚本"""
         print("\n" + "="*50)
@@ -149,18 +126,6 @@ class PodcastPipeline:
             
             if output_path:
                 print(f"播客脚本生成完成：{output_path}")
-                
-                # 记录播客脚本内容长度
-                if PROMETHEUS_AVAILABLE:
-                    try:
-                        with open(output_path, 'r', encoding='utf-8') as f:
-                            content = f.read()
-                            characters = len(content)
-                            words = len(content.split())
-                            metrics.record_content_length('broadcast_script', characters, words)
-                    except Exception as e:
-                        print(f"记录播客脚本长度指标失败: {e}")
-                
                 return output_path
             else:
                 print("播客脚本生成失败")
@@ -170,7 +135,6 @@ class PodcastPipeline:
             print(f"播客脚本生成失败: {e}")
             return ""
     
-    @monitor_pipeline_step('generate_voice') if PROMETHEUS_AVAILABLE else lambda func: func
     def step4_generate_voice(self, broadcast_file: str) -> str:
         """步骤4：将播客脚本转换为语音"""
         print("\n" + "="*50)
@@ -195,7 +159,6 @@ class PodcastPipeline:
             print(f"语音生成失败: {e}")
             return ""
     
-    @monitor_pipeline_step('convert_audio') if PROMETHEUS_AVAILABLE else lambda func: func
     def step5_convert_audio(self, pcm_file: str) -> str:
         """步骤5：转换音频格式（PCM -> MP3）"""
         print("\n" + "="*50)
@@ -222,7 +185,6 @@ class PodcastPipeline:
             print(f"音频转换失败: {e}")
             return ""
     
-    @monitor_function_usage('broadcast_pipeline') if PROMETHEUS_AVAILABLE else lambda func: func
     def broadcast_pipeline(self, specific_topic: str = None, language: str = 'english') -> Dict[str, str]:
         """运行完整的播客制作流水线"""
         print("\n" + "="*60)
@@ -284,11 +246,6 @@ class PodcastPipeline:
             
             # 记录流水线完成时间
             duration = time.time() - start_time
-            if PROMETHEUS_AVAILABLE:
-                try:
-                    metrics.record_pipeline_duration(language, duration)
-                except Exception as e:
-                    print(f"记录流水线耗时指标失败: {e}")
             
             # 流水线完成
             print("\n" + "="*60)

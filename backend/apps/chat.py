@@ -15,9 +15,6 @@ from backend.db.model_usage_tracker import ModelUsageTracker
 # 导入模型管理器
 from backend.db.model_manager import model_manager
 
-# 导入Prometheus指标监控
-from backend.monitoring.prometheus import metrics, monitor_model_call, monitor_function_usage
-
 # 定义获取热点的函数信息
 get_hot_topic_declaration = {
     "name": "get_hot_topic",
@@ -135,20 +132,6 @@ def process_user_input(user_input):
     function_call = response.get("function_call")
     model_version = MODEL_NAME
     usage_metadata = response.get("usage_metadata")
-
-    # 记录模型使用情况到Prometheus
-    if usage_metadata:
-        prompt_tokens = usage_metadata.get("prompt_tokens", 0)
-        completion_tokens = usage_metadata.get("completion_tokens", 0)
-        
-        # 记录模型请求指标
-        metrics.record_model_request(
-            model_name=model_version,
-            function_name="process_user_input",
-            duration=duration,
-            prompt_tokens=prompt_tokens,
-            completion_tokens=completion_tokens
-        )
     
     # 记录模型使用情况
     if usage_metadata:
@@ -199,17 +182,10 @@ def process_user_input(user_input):
                 func_args = {}
         
         if func_name == "get_hot_topic":
-            # 记录功能使用情况
-            metrics.record_function_usage("get_hot_topic")
-            
             # 记录函数执行开始时间
             func_start_time = time.time()
             
             result = get_hot_topic(**func_args)
-            
-            # 记录函数执行时间
-            func_duration = time.time() - func_start_time
-            metrics.record_pipeline_step_duration("get_hot_topic", func_duration)
             
             print(f"Function execution result: {result}")
             # 将函数执行结果添加到对话历史
@@ -217,17 +193,10 @@ def process_user_input(user_input):
             return f"获取到热点话题：{result}"
 
         elif func_name == "upload_voice":
-            # 记录功能使用情况
-            metrics.record_function_usage("upload_voice")
-            
             # 记录函数执行开始时间
             func_start_time = time.time()
             
             result = upload_episode_to_buzzsprout(**func_args)
-            
-            # 记录函数执行时间
-            func_duration = time.time() - func_start_time
-            metrics.record_pipeline_step_duration("upload_voice", func_duration)
             
             print(f"Function execution result: {result}")
             # 将函数执行结果添加到对话历史
@@ -235,7 +204,6 @@ def process_user_input(user_input):
             return f"已上传播客：{result}"
 
         elif func_name == "generate_podcast":
-            metrics.record_function_usage("generate_podcast")
             func_start_time = time.time()
 
             topic = func_args.get("topic")
@@ -249,8 +217,6 @@ def process_user_input(user_input):
                         specific_topic=topic,
                         language=language
                     )
-                    func_duration = time.time() - func_start_time
-                    metrics.record_pipeline_duration(language, func_duration)
                     chat_memory.add_message("assistant", f"已生成新闻播客：{result}")
                     return f"已生成新闻播客：{result}"
 
@@ -261,9 +227,6 @@ def process_user_input(user_input):
                     agent, voice_name, _ = get_agent_and_voice(chosen_type, MODEL_NAME)
                     script_path = agent.run(topic, language)
                     final_audio, script_path = script_to_final_audio(script_path, voice_name=voice_name)
-
-                    func_duration = time.time() - func_start_time
-                    metrics.record_pipeline_duration(language, func_duration)
 
                     result = {"type": chosen_type, "script": script_path, "audio": final_audio}
                     chat_memory.add_message("assistant", f"已生成播客：{result}")
@@ -280,30 +243,11 @@ def process_user_input(user_input):
     
     return "抱歉，我没有理解您的请求。"
 
-def start_metrics_server():
-    """在后台线程中启动Prometheus指标服务器"""
-    try:
-        print("[Metrics] 正在启动Prometheus指标服务器...")
-        metrics.start_server(port=8000)
-        print("[Metrics] ✅ Prometheus指标服务器已启动在端口8000")
-        print("[Metrics] 📊 指标端点: http://localhost:8000/metrics")
-    except Exception as e:
-        print(f"[Metrics] ⚠️ 启动指标服务器失败: {e}")
-        print("[Metrics] 可能端口8000已被占用，指标不会暴露但仍会记录")
-
 def start_interactive_chat():
     """启动交互式聊天"""
-    # 在后台线程中启动指标服务器
-    metrics_thread = threading.Thread(target=start_metrics_server, daemon=True)
-    metrics_thread.start()
-    
     print("="*60)
     print("🎧 播客制作助手已启动！")
     print("="*60)
-    print("📊 监控服务: http://localhost:8000/metrics")
-    print("🔍 Prometheus: http://localhost:9090")
-    print("📈 Grafana: http://localhost:3000")
-    print("-"*60)
     print("输入'退出'结束对话。")
     print("输入'清空记忆'可以清空对话历史。")
     
