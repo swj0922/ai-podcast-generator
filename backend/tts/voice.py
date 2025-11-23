@@ -110,7 +110,7 @@ def text_to_speech(text, voice_name=None, output_filename=None, model=None):
         if voice_name is None:
             voice_name = tts_config.get('default_voice', 'Cherry')
         if model is None:
-            model = tts_config.get('model', 'qwen-tts-flash')
+            model = tts_config.get('model', 'qwen3-tts-flash')
     
     callback = MyCallback(output_filename)
     try:

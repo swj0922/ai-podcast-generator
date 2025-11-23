@@ -17,7 +17,8 @@ import {
   Checkbox,
   Layout,
   Tooltip,
-  Empty
+  Empty,
+  Modal
 } from 'antd';
 import { 
   SendOutlined, 
@@ -54,10 +55,56 @@ const ChatInterface = () => {
   const [historyPageSize, setHistoryPageSize] = useState(20);
   const messagesEndRef = useRef(null);
   const streamRef = useRef(null);
+  const [similarityInfo, setSimilarityInfo] = useState(null);
+  const [confirmationVisible, setConfirmationVisible] = useState(false);
+  const [confirmationData, setConfirmationData] = useState(null);
+  const [confirmationLoading, setConfirmationLoading] = useState(false);
+  const aiMsgKeyRef = useRef(null);
+
+  const appendAiStatus = (text) => {
+    setMessages(prev => prev.map(m => m.key === aiMsgKeyRef.current ? { ...m, content: (m.content || '') + '\n[' + text + ']' } : m));
+    setTimeout(scrollToBottom, 0);
+  };
 
   // 滚动到消息底部
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  };
+
+  const handleUserConfirmation = async (regenerate) => {
+    if (!confirmationData) return;
+    try {
+      setConfirmationVisible(false);
+      setSimilarityInfo(null);
+      setConfirmationLoading(true);
+      appendAiStatus(regenerate ? '正在重新生成内容...' : '正在生成音频...');
+      const response = await axios.post(apiUrl('/api/podcasts/confirm-generation'), {
+        script_path: confirmationData.script_path,
+        regenerate: regenerate,
+        topic: confirmationData.topic,
+        podcast_type: confirmationData.podcast_type,
+        language: confirmationData.language,
+        similar_scripts: confirmationData.similar_scripts
+      });
+      const result = response.data;
+      if (result && result.success) {
+        setMessages(prev => prev.map(m => m.key === aiMsgKeyRef.current ? { ...m, audioInfo: { audio: result.audio_path, script: result.script_path } } : m));
+        setConfirmationData(null);
+        setSimilarityInfo(null);
+        setConfirmationLoading(false);
+        appendAiStatus(result.audio_path ? '音频生成完毕' : '已确认，生成文本完成');
+        if (regenerate) message.success('已重新生成并生成音频');
+        else message.success('已使用现有脚本并生成音频');
+      } else {
+        setConfirmationLoading(false);
+        appendAiStatus('确认处理失败');
+        message.error('确认处理失败');
+      }
+    } catch (error) {
+      setConfirmationLoading(false);
+      appendAiStatus('确认处理失败');
+      message.error('确认处理失败: ' + (error.response?.data?.detail || error.message));
+    }
   };
 
   // 获取聊天历史（添加防抖保护）
@@ -131,6 +178,7 @@ const ChatInterface = () => {
     
     try {
       const aiKey = Date.now() + 1;
+      aiMsgKeyRef.current = aiKey;
       setMessages(prev => [...prev, { key: aiKey, type: 'ai', content: '', timestamp: new Date().toLocaleTimeString() }]);
       
       let url = apiUrl(`/api/chat/stream?message=${encodeURIComponent(currentInput)}`);
@@ -159,9 +207,24 @@ const ChatInterface = () => {
             accumulatedContent += '\n[' + data.text + ']';
             setMessages(prev => prev.map(m => m.key === aiKey ? { ...m, content: accumulatedContent } : m));
             setTimeout(scrollToBottom, 0);
-          } else if (data.type === 'result') {
-            setMessages(prev => prev.map(m => m.key === aiKey ? { ...m, audioInfo: { audio: data.audio, script: data.script } } : m));
+          } else if (data.type === 'similarity_warning') {
+            setSimilarityInfo(data);
+            accumulatedContent += '\n[检测到相似内容]';
+            setMessages(prev => prev.map(m => m.key === aiKey ? { ...m, content: accumulatedContent } : m));
             setLoading(false);
+          } else if (data.type === 'awaiting_confirmation') {
+            setConfirmationData(data);
+            setConfirmationVisible(true);
+            accumulatedContent += '\n[等待用户确认]';
+            setMessages(prev => prev.map(m => m.key === aiKey ? { ...m, content: accumulatedContent } : m));
+            setLoading(false);
+          } else if (data.type === 'result') {
+            if (data.needs_confirmation) {
+              setLoading(false);
+            } else {
+              setMessages(prev => prev.map(m => m.key === aiKey ? { ...m, audioInfo: { audio: data.audio, script: data.script } } : m));
+              setLoading(false);
+            }
           } else if (data.type === 'chat_id') {
             if (data.chat_id) setCurrentChatId(data.chat_id);
           } else if (data.type === 'done') {
@@ -530,6 +593,30 @@ const ChatInterface = () => {
              </div>
           )}
         </div>
+
+        <Modal
+          open={confirmationVisible}
+          onCancel={() => { if (!confirmationLoading) { setConfirmationVisible(false); } }}
+          title="检测到相似内容"
+          footer={[
+            <Button key="use-current" onClick={() => handleUserConfirmation(false)} loading={confirmationLoading}>使用当前内容</Button>,
+            <Button key="regenerate" type="primary" onClick={() => handleUserConfirmation(true)} loading={confirmationLoading}>重新生成</Button>
+          ]}
+        >
+          {similarityInfo && (
+            <div>
+              <div style={{ marginBottom: 8 }}>发现 {similarityInfo.similar_count || 0} 篇与当前内容相似的播客</div>
+              {similarityInfo.most_similar && (
+                <div style={{ padding: 12, background: '#fafafa', border: '1px solid #eee', borderRadius: 6 }}>
+                  <div style={{ marginBottom: 6 }}>最相似的内容：</div>
+                  <div>主题：{similarityInfo.most_similar.topic}</div>
+                  <div>相似度：{(similarityInfo.most_similar.similarity * 100).toFixed(0)}%</div>
+                  <div style={{ marginTop: 6, color: '#666', whiteSpace: 'pre-wrap' }}>预览：{similarityInfo.most_similar.text_preview}</div>
+                </div>
+              )}
+            </div>
+          )}
+        </Modal>
 
         {/* 底部输入框 */}
         <div style={{ padding: '24px', background: '#fff', borderTop: '1px solid #f0f0f0' }}>

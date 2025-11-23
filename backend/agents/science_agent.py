@@ -8,7 +8,7 @@ class ScienceAgent(PodcastAgent):
             f"主题: {topic if topic else '不限'}\n"
             f"要求: 单人旁白；内容准确易懂；避免不当信息。"
         )
-        return self.generate_broadcast(prompt, language, "science")
+        return self.generate_broadcast(prompt, language, "science", topic=topic)
 
     def run_streaming(self, topic: str, language: str):
         prompt = (

@@ -291,6 +291,7 @@ async def chat_stream(message: str, type: str = "general", session_id: Optional[
             tool_args_buf = ""
             sent_start_status = False
             chosen_type = type
+            similarity_result = {"has_similar": False}  
             try:
                 m = message.lower()
                 if ("笑话" in message) or ("joke" in m):
@@ -418,17 +419,110 @@ async def chat_stream(message: str, type: str = "general", session_id: Optional[
                                     print(f"发送token事件: {event_data}")
                                     yield f"data: {event_data}\n\n"
                             print(f"{chosen}内容生成完成，长度: {len(script_text)}")
-                            ts = time.strftime("%Y%m%d_%H%M%S")
-                            out_dir = os.path.join("data", "output", "text")
-                            os.makedirs(out_dir, exist_ok=True)
-                            script_path = os.path.join(out_dir, f"{ts}_{filename_prefix}_broadcast_script.txt")
-                            with open(script_path, "w", encoding="utf-8") as f:
-                                f.write(script_text.strip())
-                            script_abs_path = os.path.abspath(script_path)
-                            audio = None
-                            script = script_abs_path
+                            
+                            # 初始化音频生成标志（在检测相似度之前）
                             audio_generation_enabled = ENABLE_TTS and HAS_TTS_CREDENTIALS
-                            if audio_generation_enabled:
+                            
+                            # 检测相似度
+                            event_data = json.dumps({"type": "status", "text": "正在检测内容相似度..."})
+                            print(f"发送status事件: {event_data}")
+                            yield f"data: {event_data}\n\n"
+                            
+                            from backend.agents.similarity_checker import check_similarity, store_script_to_vector_db
+                            similarity_result = check_similarity(
+                                script_text=script_text.strip(),
+                                podcast_type=filename_prefix,
+                                similarity_threshold=0.8
+                            )
+                            
+                            # 如果存在相似内容，发送相似度警告事件
+                            if similarity_result["has_similar"]:
+                                most_similar = similarity_result["most_similar"]
+                                similar_count = similarity_result["similar_count"]
+                                
+                                similarity_data = {
+                                    "type": "similarity_warning",
+                                    "has_similar": True,
+                                    "similar_count": similar_count,
+                                    "most_similar": {
+                                        "topic": most_similar["metadata"].get("topic", "未知"),
+                                        "similarity": most_similar["similarity"],
+                                        "text_preview": most_similar["text"][:200] + "..." if len(most_similar["text"]) > 200 else most_similar["text"]
+                                    },
+                                    "similar_scripts": [
+                                        {
+                                            "topic": s["metadata"].get("topic", "未知"),
+                                            "similarity": s["similarity"],
+                                            "timestamp": s["metadata"].get("timestamp", "")
+                                        }
+                                        for s in similarity_result["similar_scripts"]
+                                    ]
+                                }
+                                event_data = json.dumps(similarity_data)
+                                print(f"发送similarity_warning事件: 找到{similar_count}个相似内容")
+                                yield f"data: {event_data}\n\n"
+                                
+                                # 等待用户决定是否重新生成
+                                # 这里我们发送一个需要用户响应的事件
+                                # 由于是流式响应，我们需要暂存当前状态
+                                # 用户可以通过新的API端点来决定是否重新生成
+                                
+                                # 暂时保存脚本（标记为待确认）
+                                ts = time.strftime("%Y%m%d_%H%M%S")
+                                out_dir = os.path.join("data", "output", "text")
+                                os.makedirs(out_dir, exist_ok=True)
+                                script_path = os.path.join(out_dir, f"{ts}_{filename_prefix}_broadcast_script_pending.txt")
+                                with open(script_path, "w", encoding="utf-8") as f:
+                                    f.write(script_text.strip())
+                                script_abs_path = os.path.abspath(script_path)
+                                
+                                # 发送等待确认事件，包含脚本路径
+                                confirm_data = {
+                                    "type": "awaiting_confirmation",
+                                    "script_path": script_abs_path,
+                                    "script_text": script_text.strip(),
+                                    "topic": topic,
+                                    "podcast_type": filename_prefix,
+                                    "language": language,
+                                    "similar_scripts": similarity_result["similar_scripts"]
+                                }
+                                event_data = json.dumps(confirm_data)
+                                print(f"发送awaiting_confirmation事件")
+                                yield f"data: {event_data}\n\n"
+                                
+                                # 不继续生成音频，等待用户确认
+                                # 退出工具调用处理
+                                audio = None
+                                script = script_abs_path
+                                event_data = json.dumps({"type": "result", "audio": None, "script": script, "needs_confirmation": True})
+                                print(f"发送result事件（需要确认）: {event_data}")
+                                yield f"data: {event_data}\n\n"
+                            else:
+                                # 没有相似内容，继续正常流程
+                                print(f"未发现相似内容，继续生成流程")
+                                
+                                # 保存脚本
+                                ts = time.strftime("%Y%m%d_%H%M%S")
+                                out_dir = os.path.join("data", "output", "text")
+                                os.makedirs(out_dir, exist_ok=True)
+                                script_path = os.path.join(out_dir, f"{ts}_{filename_prefix}_broadcast_script.txt")
+                                with open(script_path, "w", encoding="utf-8") as f:
+                                    f.write(script_text.strip())
+                                script_abs_path = os.path.abspath(script_path)
+                                
+                                # 存储到向量数据库
+                                store_script_to_vector_db(
+                                    script_text=script_text.strip(),
+                                    podcast_type=filename_prefix,
+                                    topic=topic,
+                                    script_path=script_abs_path
+                                )
+                                
+                                audio = None
+                                script = script_abs_path
+                            
+                            # 只有在没有相似内容时才生成音频
+                            if audio_generation_enabled and not similarity_result["has_similar"]:
                                 event_data = json.dumps({"type": "status", "text": "正在合成语音..."})
                                 print(f"发送status事件: {event_data}")
                                 yield f"data: {event_data}\n\n"
@@ -449,21 +543,30 @@ async def chat_stream(message: str, type: str = "general", session_id: Optional[
                                     print(f"❌ [CHAT_STREAM] {warning_msg}")
                                     event_data = json.dumps({"type": "status", "text": "语音合成失败，已提供脚本"})
                                     yield f"data: {event_data}\n\n"
-                            else:
+                            elif not similarity_result["has_similar"]:
                                 reason = "未启用语音合成" if not ENABLE_TTS else "缺少语音合成凭证"
                                 print(f"ℹ️ [CHAT_STREAM] {reason}，仅返回脚本内容。")
-                            event_data = json.dumps({"type": "result", "audio": audio, "script": script})
-                        print(f"发送result事件: {event_data}")
-                        yield f"data: {event_data}\n\n"
+                                
+                            # 只有在没有相似内容时才发送最终result事件
+                            if not similarity_result["has_similar"]:
+                                event_data = json.dumps({"type": "result", "audio": audio, "script": script})
+                                print(f"发送result事件: {event_data}")
+                                yield f"data: {event_data}\n\n"
                     except Exception as e:
                         event_data = json.dumps({"type": "error", "error": str(e)})
                         print(f"发送error事件: {event_data}")
                         yield f"data: {event_data}\n\n"
                     
                     # 工具调用完成，将工具结果添加到对话历史
-                    tool_result_text = f"已成功生成播客：{func_args.get('topic', '')}"
-                    if audio and script:
-                        tool_result_text += f"，音频文件：{os.path.basename(audio)}"
+                    # 检查是否需要等待用户确认（存在相似内容）
+                    needs_confirmation = similarity_result.get("has_similar", False)
+                    
+                    if needs_confirmation:
+                        tool_result_text = f"已生成播客脚本，但检测到{similarity_result['similar_count']}个相似内容，正在等待您的确认..."
+                    else:
+                        tool_result_text = f"已成功生成播客：{func_args.get('topic', '')}"
+                        if audio and script:
+                            tool_result_text += f"，音频文件：{os.path.basename(audio)}"
                     
                     # 将工具结果添加到chat_memory，以便模型继续生成
                     if full:
@@ -477,88 +580,99 @@ async def chat_stream(message: str, type: str = "general", session_id: Optional[
                     print(f"发送tool_done事件: {event_data}")
                     yield f"data: {event_data}\n\n"
                     
-                    # 工具调用后，需要再次调用模型生成最终回复
-                    print(f"🔄 [CHAT_STREAM] 工具调用完成，准备调用模型生成最终回复")
-                    print(f"🔄 [CHAT_STREAM] 当前full内容: {full[:100]}...")
+                    # 如果需要确认，跳过第二轮模型调用
+                    if needs_confirmation:
+                        print(f"⚠️ [CHAT_STREAM] 检测到相似内容，跳过第二轮模型调用，等待用户确认")
+                        stream_ended = True
+                    else:
+                        # 工具调用后，需要再次调用模型生成最终回复
+                        print(f"🔄 [CHAT_STREAM] 工具调用完成，准备调用模型生成最终回复")
+                        print(f"🔄 [CHAT_STREAM] 当前full内容: {full[:100]}...")
                     
                     # 再次调用模型，传入工具结果（添加超时保护）
-                    try:
-                        # 将工具结果作为助手补充信息，避免不支持的tool角色
-                        chat_memory.add_message("assistant", tool_result_text)
-                        
-                        # 获取更新后的对话历史
-                        updated_contents = chat_memory.get_conversation_history()
-                        
-                        # 再次调用模型生成最终回复
-                        print(f"🔄 [CHAT_STREAM] 开始第二轮模型调用生成最终回复")
-                        second_stream_result = model.stream_generate_with_tools(updated_contents, tools)
-                        
-                        # 处理第二轮生成的流（添加超时保护）
-                        second_full = ""
-                        max_iterations = 10000  # 防止无限循环
-                        iteration_count = 0
-                        last_event_time = datetime.now()
-                        
-                        for second_ev in second_stream_result:
-                            iteration_count += 1
-                            if iteration_count > max_iterations:
-                                print(f"⚠️ [CHAT_STREAM] 第二轮生成迭代次数过多，强制结束")
-                                break
+                    # 只有在不需要确认时才执行第二轮调用
+                    if not needs_confirmation:
+                        try:
+                            # 将工具结果作为助手补充信息，避免不支持的tool角色
+                            chat_memory.add_message("assistant", tool_result_text)
                             
-                            # 检查超时（30秒无新事件则超时）
-                            if (datetime.now() - last_event_time).total_seconds() > 30:
-                                print(f"⚠️ [CHAT_STREAM] 第二轮生成超时，强制结束")
-                                break
+                            # 获取更新后的对话历史
+                            updated_contents = chat_memory.get_conversation_history()
                             
-                            if not second_ev:
-                                continue
+                            # 再次调用模型生成最终回复
+                            print(f"🔄 [CHAT_STREAM] 开始第二轮模型调用生成最终回复")
+                            second_stream_result = model.stream_generate_with_tools(updated_contents, tools)
                             
+                            # 处理第二轮生成的流（添加超时保护）
+                            second_full = ""
+                            max_iterations = 10000  # 防止无限循环
+                            iteration_count = 0
                             last_event_time = datetime.now()
-                            print(f"收到第二轮事件: {second_ev}")
                             
-                            if isinstance(second_ev, dict):
-                                if second_ev.get("type") == "usage" or "usage_metadata" in second_ev:
-                                    # 合并usage_metadata
-                                    second_usage = second_ev.get("usage_metadata", second_ev.get("usage", {}))
-                                    if usage_metadata_ref[0]:
-                                        usage_metadata_ref[0] = {
-                                            "prompt_tokens": usage_metadata_ref[0].get("prompt_tokens", 0) + second_usage.get("prompt_tokens", 0),
-                                            "completion_tokens": usage_metadata_ref[0].get("completion_tokens", 0) + second_usage.get("completion_tokens", 0),
-                                            "total_tokens": usage_metadata_ref[0].get("total_tokens", 0) + second_usage.get("total_tokens", 0)
-                                        }
-                                    else:
-                                        usage_metadata_ref[0] = second_usage
-                                elif second_ev.get("type") == "token" and second_ev.get("text"):
-                                    text = second_ev.get("text")
-                                    second_full += text
-                                    full += text  # 累积到总内容中
-                                    event_data = json.dumps({"type": "token", "text": text, "session_id": sid})
-                                    yield f"data: {event_data}\n\n"
-                                elif second_ev.get("type") == "finish":
-                                    stream_ended = True
-                                    print(f"✅ [CHAT_STREAM] 第二轮生成完成: {second_ev.get('reason', 'unknown')}")
-                                    break  # 收到finish事件，跳出循环
-                                elif second_ev.get("type") == "error":
-                                    print(f"❌ [CHAT_STREAM] 第二轮生成出错: {second_ev.get('error', 'unknown')}")
-                                    stream_ended = True
+                            for second_ev in second_stream_result:
+                                iteration_count += 1
+                                if iteration_count > max_iterations:
+                                    print(f"⚠️ [CHAT_STREAM] 第二轮生成迭代次数过多，强制结束")
                                     break
-                            elif isinstance(second_ev, str):
-                                second_full += second_ev
-                                full += second_ev
-                                event_data = json.dumps({"type": "token", "text": second_ev, "session_id": sid})
-                                yield f"data: {event_data}\n\n"
-                        
-                        print(f"✅ [CHAT_STREAM] 第二轮生成完成，内容长度: {len(second_full)}")
-                        # 确保stream_ended被设置
-                        if not stream_ended:
+                                
+                                # 检查超时（30秒无新事件则超时）
+                                if (datetime.now() - last_event_time).total_seconds() > 30:
+                                    print(f"⚠️ [CHAT_STREAM] 第二轮生成超时，强制结束")
+                                    break
+                                
+                                if not second_ev:
+                                    continue
+                                
+                                last_event_time = datetime.now()
+                                print(f"收到第二轮事件: {second_ev}")
+                                
+                                if isinstance(second_ev, dict):
+                                    if second_ev.get("type") == "usage" or "usage_metadata" in second_ev:
+                                        # 合并usage_metadata
+                                        second_usage = second_ev.get("usage_metadata", second_ev.get("usage", {}))
+                                        if usage_metadata_ref[0]:
+                                            usage_metadata_ref[0] = {
+                                                "prompt_tokens": usage_metadata_ref[0].get("prompt_tokens", 0) + second_usage.get("prompt_tokens", 0),
+                                                "completion_tokens": usage_metadata_ref[0].get("completion_tokens", 0) + second_usage.get("completion_tokens", 0),
+                                                "total_tokens": usage_metadata_ref[0].get("total_tokens", 0) + second_usage.get("total_tokens", 0)
+                                            }
+                                        else:
+                                            usage_metadata_ref[0] = second_usage
+                                    elif second_ev.get("type") == "token" and second_ev.get("text"):
+                                        text = second_ev.get("text")
+                                        second_full += text
+                                        full += text  # 累积到总内容中
+                                        event_data = json.dumps({"type": "token", "text": text, "session_id": sid})
+                                        yield f"data: {event_data}\n\n"
+                                    elif second_ev.get("type") == "finish":
+                                        stream_ended = True
+                                        print(f"✅ [CHAT_STREAM] 第二轮生成完成: {second_ev.get('reason', 'unknown')}")
+                                        break  # 收到finish事件，跳出循环
+                                    elif second_ev.get("type") == "error":
+                                        print(f"❌ [CHAT_STREAM] 第二轮生成出错: {second_ev.get('error', 'unknown')}")
+                                        stream_ended = True
+                                        break
+                                elif isinstance(second_ev, str):
+                                    second_full += second_ev
+                                    full += second_ev
+                                    event_data = json.dumps({"type": "token", "text": second_ev, "session_id": sid})
+                                    yield f"data: {event_data}\n\n"
+                            
+                            print(f"✅ [CHAT_STREAM] 第二轮生成完成，内容长度: {len(second_full)}")
+                            # 确保stream_ended被设置
+                            if not stream_ended:
+                                stream_ended = True
+                                print(f"⚠️ [CHAT_STREAM] 第二轮生成完成但未收到finish事件，手动设置stream_ended=True")
+                        except Exception as second_error:
+                            print(f"❌ [CHAT_STREAM] 第二轮模型调用失败: {second_error}")
+                            import traceback
+                            traceback.print_exc()
+                            # 即使失败，也继续使用工具生成的内容
                             stream_ended = True
-                            print(f"⚠️ [CHAT_STREAM] 第二轮生成完成但未收到finish事件，手动设置stream_ended=True")
-                    except Exception as second_error:
-                        print(f"❌ [CHAT_STREAM] 第二轮模型调用失败: {second_error}")
-                        import traceback
-                        traceback.print_exc()
-                        # 即使失败，也继续使用工具生成的内容
+                    else:
+                        # 如果跳过了第二轮调用（因为需要确认），确保stream_ended被设置
                         stream_ended = True
+                        print(f"⚠️ [CHAT_STREAM] 已跳过第二轮模型调用，等待用户确认")
                 else:
                     # 没有工具调用，确保stream_ended被设置
                     if not stream_ended:
@@ -1548,6 +1662,176 @@ async def test_ai_connection():
         return {"success": True, "message": "AI配置验证通过"}
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"测试AI连接失败: {e}")
+
+# 相似度检测相关的API端点
+class ConfirmGenerationRequest(BaseModel):
+    script_path: str = Field(..., description="脚本文件路径")
+    regenerate: bool = Field(..., description="是否重新生成")
+    topic: str = Field(..., description="播客主题")
+    podcast_type: str = Field(..., description="播客类型")
+    language: str = Field(default="chinese", description="语言")
+    similar_scripts: List[Dict] = Field(default=[], description="相似脚本列表")
+    audience_age: Optional[int] = Field(None, description="受众年龄（睡前故事）")
+
+@app.post("/api/podcasts/confirm-generation")
+async def confirm_generation(request: ConfirmGenerationRequest):
+    """
+    确认是否继续生成或重新生成
+    
+    如果用户选择不重新生成(regenerate=False)，则：
+    1. 将待确认的脚本改为正式脚本
+    2. 存储到向量数据库
+    3. 生成音频
+    
+    如果用户选择重新生成(regenerate=True)，则：
+    1. 使用反重复提示词重新生成脚本
+    2. 保存新脚本
+    3. 存储到向量数据库
+    4. 生成音频
+    """
+    try:
+        if not request.regenerate:
+            # 用户选择不重新生成，继续使用现有脚本
+            print(f"用户选择使用现有脚本: {request.script_path}")
+            
+            # 读取脚本内容
+            if not os.path.exists(request.script_path):
+                raise HTTPException(status_code=404, detail="脚本文件不存在")
+            
+            with open(request.script_path, 'r', encoding='utf-8') as f:
+                script_text = f.read()
+            
+            # 重命名脚本文件（去掉_pending后缀）
+            final_script_path = request.script_path.replace("_pending.txt", ".txt")
+            if os.path.exists(request.script_path):
+                os.rename(request.script_path, final_script_path)
+            
+            # 存储到向量数据库
+            from backend.agents.similarity_checker import store_script_to_vector_db
+            store_script_to_vector_db(
+                script_text=script_text,
+                podcast_type=request.podcast_type,
+                topic=request.topic,
+                script_path=final_script_path
+            )
+            
+            # 生成音频
+            audio_file = None
+            if ENABLE_TTS and HAS_TTS_CREDENTIALS:
+                try:
+                    from backend.tts.voice import script_to_final_audio
+                    from backend.core.settings_manager import settings_manager
+                    tts_cfg = settings_manager.get_tts_config()
+                    if request.podcast_type == "science":
+                        voice_name = tts_cfg.get("male_voice", "Ethan")
+                    else:
+                        voice_name = tts_cfg.get("default_voice", "Cherry")
+                    audio_file, _ = script_to_final_audio(final_script_path, voice_name=voice_name)
+                except Exception as e:
+                    print(f"生成音频失败: {e}")
+            
+            return {
+                "success": True,
+                "regenerated": False,
+                "script_path": final_script_path,
+                "audio_path": audio_file,
+                "message": "已使用原始脚本并生成音频"
+            }
+        else:
+            # 用户选择重新生成
+            print(f"用户选择重新生成，将避免{len(request.similar_scripts)}个相似内容")
+            
+            # 创建反重复提示词
+            from backend.agents.similarity_checker import create_anti_repetition_prompt
+            from backend.agents.base import get_agent_and_voice
+            from backend.tts.voice import script_to_final_audio
+            
+            agent, voice_name, filename_prefix = get_agent_and_voice(
+                request.podcast_type, 
+                MODEL_NAME, 
+                request.audience_age
+            )
+            
+            # 构建原始提示词
+            if request.podcast_type == "jokes":
+                original_prompt = (
+                    f"语言: {request.language}\n"
+                    f"任务: 生成一段笑话型播客独白，轻松幽默，时长约1-3分钟。\n"
+                    f"主题: {request.topic if request.topic else '不限'}\n"
+                    f"要求: 单人旁白，不包含对话角色标签；避免不当内容；结尾简短收束。"
+                )
+            elif request.podcast_type == "bedtime":
+                age = request.audience_age if request.audience_age else 6
+                original_prompt = (
+                    f"语言: {request.language}\n"
+                    f"任务: 生成儿童睡前故事播客独白，温柔舒缓，用词简单，时长约5-8分钟。\n"
+                    f"主题: {request.topic if request.topic else '不限'}\n"
+                    f"适龄: {age}岁\n"
+                    f"要求: 单人旁白；积极、友善；结尾包含助眠提示。"
+                )
+            else:  # science
+                original_prompt = (
+                    f"语言: {request.language}\n"
+                    f"任务: 生成科普型播客独白，结构为引入-解释-类比例子-总结-一个小测问题，时长约3-5分钟。\n"
+                    f"主题: {request.topic if request.topic else '不限'}\n"
+                    f"要求: 单人旁白；内容准确易懂；避免不当信息。"
+                )
+            
+            # 添加反重复提示
+            enhanced_prompt = create_anti_repetition_prompt(
+                original_prompt=original_prompt,
+                similar_scripts=request.similar_scripts,
+                max_examples=3
+            )
+            
+            # 重新生成脚本
+            new_script_text = agent.model.generate_content(enhanced_prompt, temperature=0.9)  # 提高温度以增加创意
+            
+            # 保存新脚本
+            ts = time.strftime("%Y%m%d_%H%M%S")
+            out_dir = os.path.join("data", "output", "text")
+            os.makedirs(out_dir, exist_ok=True)
+            new_script_path = os.path.join(out_dir, f"{ts}_{filename_prefix}_broadcast_script_regenerated.txt")
+            with open(new_script_path, "w", encoding="utf-8") as f:
+                f.write(new_script_text)
+            
+            # 存储到向量数据库
+            from backend.agents.similarity_checker import store_script_to_vector_db
+            store_script_to_vector_db(
+                script_text=new_script_text,
+                podcast_type=request.podcast_type,
+                topic=request.topic,
+                script_path=new_script_path
+            )
+            
+            # 生成音频
+            audio_file = None
+            if ENABLE_TTS and HAS_TTS_CREDENTIALS:
+                try:
+                    audio_file, _ = script_to_final_audio(new_script_path, voice_name=voice_name)
+                except Exception as e:
+                    print(f"生成音频失败: {e}")
+            
+            # 删除旧的待确认脚本
+            if os.path.exists(request.script_path):
+                try:
+                    os.remove(request.script_path)
+                except Exception:
+                    pass
+            
+            return {
+                "success": True,
+                "regenerated": True,
+                "script_path": new_script_path,
+                "audio_path": audio_file,
+                "message": "已重新生成脚本并生成音频"
+            }
+    except HTTPException:
+        raise
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        raise HTTPException(status_code=500, detail=f"处理确认请求失败: {str(e)}")
 
 # 启动服务器
 if __name__ == "__main__":

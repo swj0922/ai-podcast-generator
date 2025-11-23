@@ -8,7 +8,7 @@ class JokesAgent(PodcastAgent):
             f"主题: {topic if topic else '不限'}\n"
             f"要求: 单人旁白，不包含对话角色标签；避免不当内容；结尾简短收束。"
         )
-        return self.generate_broadcast(prompt, language, "jokes")
+        return self.generate_broadcast(prompt, language, "jokes", topic=topic)
 
     def run_streaming(self, topic: str, language: str):
         prompt = (

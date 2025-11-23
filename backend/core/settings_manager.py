@@ -35,7 +35,7 @@ class SettingsManager:
                     "base_url": ""
                 },
                 "audio": {
-                    "tts_model": "qwen-tts-flash",
+                    "tts_model": "qwen3-tts-flash",
                     "male_voice": "Ethan",
                     "female_voice": "Cherry",
                     "default_voice": "Cherry",
@@ -81,7 +81,7 @@ class SettingsManager:
         """获取音频设置"""
         settings = self._load_settings()
         return settings.get("audio", {
-            "tts_model": "qwen-tts-flash",
+            "tts_model": "qwen3-tts-flash",
             "male_voice": "Ethan",
             "female_voice": "Cherry",
             "default_voice": "Cherry",
@@ -147,7 +147,7 @@ class SettingsManager:
         """获取TTS配置（用于语音合成）"""
         audio_settings = self.get_audio_settings()
         return {
-            "model": audio_settings.get("tts_model", "qwen-tts-flash"),
+            "model": audio_settings.get("tts_model", "qwen3-tts-flash"),
             "male_voice": audio_settings.get("male_voice", "Ethan"),
             "female_voice": audio_settings.get("female_voice", "Cherry"),
             "default_voice": audio_settings.get("default_voice", "Cherry"),
