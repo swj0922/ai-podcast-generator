@@ -28,16 +28,23 @@ AI配置用于控制大语言模型的行为。
 
 ### 配置项：
 - **AI提供商 (provider)**: 
-  - OpenAI
-  - Google Gemini
-  - Azure OpenAI
-  - 百度文心
-  - 阿里通义千问
+  - **Gemini**: Google的Gemini系列模型
+  - **Qwen**: 阿里通义千问系列模型
+  - **Doubao**: 字节跳动豆包系列模型
 
 - **模型 (model)**:
-  - GPT系列: `gpt-3.5-turbo`, `gpt-4`, `gpt-4o`
-  - Gemini系列: `gemini-2.5-flash`, `gemini-pro`
-  - Claude系列: `claude-3-opus`, `claude-3-sonnet`
+  - **Gemini系列**: 
+    - `gemini-2.5-flash` - 快速响应版本（推荐）
+    - `gemini-2.5-pro` - 高质量版本
+  - **Qwen系列**: 
+    - `qwen3-max` - 最强性能版本
+    - `qwen3-max-preview` - 预览版本
+    - `qwen-plus` - 增强版本
+    - `qwen-flash` - 快速版本
+  - **Doubao系列**: 
+    - `Doubao-Seed-1.6` - 标准版本
+    - `Doubao-Seed-1.6-thinking` - 思考版本
+    - `Doubao-seed-1.6-flash` - 快速版本
 
 - **API密钥 (api_key)**: 对应提供商的API密钥
 - **API基础URL (base_url)**: 可选，用于自定义API端点
@@ -94,6 +101,13 @@ AI配置用于控制大语言模型的行为。
 2. 如果用户未配置，则使用环境变量中的配置
 3. 如果环境变量也未配置，则使用系统默认值
 
+## 系统默认配置
+
+- **默认AI提供商**: Qwen（阿里通义千问）
+- **默认模型**: qwen3-max
+- **默认TTS模型**: qwen-tts-flash
+- **默认音色**: Cherry（女声）
+
 ## 配置导入导出
 
 系统支持导入导出配置文件：
@@ -120,4 +134,6 @@ AI配置用于控制大语言模型的行为。
 2. 检查所选音色是否支持
 3. 验证网络连接是否正常
 4. 确认API配额是否充足
+
+
 

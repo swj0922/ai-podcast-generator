@@ -55,7 +55,6 @@ class GeminiModel(BaseModel):
                 api_key=self.api_key,
                 base_url="https://generativelanguage.googleapis.com/v1beta/openai/"
             )
-            #self.model_type = "gemini"
         except ImportError:
             print("错误：未安装openai库，请运行 pip install openai")
             sys.exit(1)
@@ -146,8 +145,7 @@ class GeminiModel(BaseModel):
                     "prompt_tokens": response.usage.prompt_tokens,
                     "completion_tokens": response.usage.completion_tokens,
                     "total_tokens": response.usage.total_tokens
-                },
-                #"response_id": response.id
+                }
             }
         except Exception as e:
             print(f"Gemini生成内容失败: {e}")
@@ -155,8 +153,7 @@ class GeminiModel(BaseModel):
                 "text": f"生成失败: {str(e)}",
                 "function_call": None,
                 "model_version": None,
-                "usage_metadata": None,
-                #"response_id": None
+                "usage_metadata": None
             }
 
     def stream_generate_with_tools(self, contents: List[Dict], tools: List[Dict], temperature: float = 0.7, max_tokens: int = 32000):
@@ -216,7 +213,6 @@ class DoubaoModel(BaseModel):
                 api_key=self.api_key,
                 base_url="https://ark.cn-beijing.volces.com/api/v3"  # 豆包兼容接口
             )
-            #self.model_type = "doubao"
         except ImportError:
             print("错误：未安装openai库，请运行 pip install openai")
             sys.exit(1)
@@ -374,7 +370,6 @@ class QwenModel(BaseModel):
                 api_key=self.api_key,
                 base_url="https://dashscope.aliyuncs.com/compatible-mode/v1"  
             )
-            # self.model_type = "qwen3"
         except ImportError:
             print("错误：未安装openai库，请运行 pip install openai")
             sys.exit(1)
@@ -575,10 +570,11 @@ class ModelManager:
             return "gemini"
         elif "doubao" in model_name_lower or "ep-" in model_name_lower:
             return "doubao"
-        elif "qwen" in model_name_lower or "qwen-" in model_name_lower:
+        elif "qwen" in model_name_lower:
             return "qwen"
         else:
             print(f"错误：无法识别模型类型，模型名称 {model_name} 中不包含已知模型标识")
+            print(f"支持的模型标识: gemini, qwen, doubao")
             sys.exit(1)
     
 

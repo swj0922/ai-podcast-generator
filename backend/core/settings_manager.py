@@ -27,8 +27,8 @@ class SettingsManager:
         if not self.settings_file.exists():
             default_settings = {
                 "ai": {
-                    "provider": "openai",
-                    "model": "gpt-3.5-turbo",
+                    "provider": "qwen",
+                    "model": "qwen3-max",
                     "api_key": "",
                     "temperature": 0.7,
                     "max_tokens": 1000,
@@ -158,4 +158,6 @@ class SettingsManager:
 
 # 创建全局实例
 settings_manager = SettingsManager()
+
+
 

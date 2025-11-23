@@ -134,7 +134,7 @@ class BroadcastGenerator:
     def save_broadcast(self, broadcast_text: str, output_file: str = None) -> str:
         """保存生成的播客文本到文件"""
         if output_file is None:
-            output_file = f"broadcast_txet.txt"
+            output_file = f"broadcast_text.txt"
         
         try:
             with open(output_file, 'w', encoding='utf-8') as f:

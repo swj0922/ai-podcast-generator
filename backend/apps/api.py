@@ -188,50 +188,6 @@ async def test_database():
             "model_usage_db": usage_tracker.db_config['database']
         }
 
-@app.get("/api/test/db")
-async def test_database():
-    """测试数据库连接和保存功能"""
-    try:
-        # 测试聊天记录保存
-        test_messages = [
-            {"type": "user", "content": "测试消息", "timestamp": datetime.now().strftime("%H:%M:%S")},
-            {"type": "ai", "content": "测试回复", "timestamp": datetime.now().strftime("%H:%M:%S")}
-        ]
-        test_chat_id = chat_history_manager.create_or_update_chat(
-            user_id="test",
-            title="数据库测试",
-            messages=test_messages,
-            chat_id=None
-        )
-        
-        # 测试模型使用记录
-        usage_tracker.log_model_usage(
-            model_name="test-model",
-            start_time=datetime.now(),
-            end_time=datetime.now(),
-            usage_metadata={"prompt_tokens": 10, "completion_tokens": 20, "total_tokens": 30},
-            user_input="测试输入",
-            model_response="测试输出",
-            function_call=""
-        )
-        
-        return {
-            "success": True,
-            "message": "数据库测试成功",
-            "test_chat_id": test_chat_id,
-            "chat_history_db": chat_history_manager.db_config['database'],
-            "model_usage_db": usage_tracker.db_config['database']
-        }
-    except Exception as e:
-        import traceback
-        traceback.print_exc()
-        return {
-            "success": False,
-            "error": str(e),
-            "chat_history_db": chat_history_manager.db_config['database'],
-            "model_usage_db": usage_tracker.db_config['database']
-        }
-
 @app.post("/api/chat", response_model=ChatResponse)
 async def chat(request: ChatRequest):
     """聊天接口，处理用户消息并返回AI回复"""
@@ -723,20 +679,9 @@ async def chat_stream(message: str, type: str = "general", session_id: Optional[
                 event_data = json.dumps({"type": "error", "error": str(e)})
                 print(f"📤 [CHAT_STREAM] 发送error事件")
                 yield f"data: {event_data}\n\n"
-        
-        # 添加一个小的延迟，确保初始响应被发送
-        import asyncio
-        async def delayed_event_iter():
-            # 立即发送初始事件
-            yield "data: " + json.dumps({"type": "status", "text": "连接已建立，正在处理您的请求..."}) + "\n\n"
-            # 等待一小段时间确保连接建立
-            await asyncio.sleep(0.1)
-            # 然后开始实际的事件流
-            async for event in event_iter():
-                yield event
                 
         return StreamingResponse(
-            delayed_event_iter(), 
+            event_iter(), 
             media_type="text/event-stream",
             headers={
                 "Cache-Control": "no-cache",

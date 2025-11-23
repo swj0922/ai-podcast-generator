@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { 
   Card, 
   Form, 
@@ -35,6 +35,7 @@ const Settings = () => {
   const [dbForm] = Form.useForm();
   const [aiForm] = Form.useForm();
   const [audioForm] = Form.useForm();
+  const [selectedProvider, setSelectedProvider] = useState('qwen');
 
   // 保存数据库设置
   const saveDatabaseSettings = async (values) => {
@@ -198,13 +199,14 @@ const Settings = () => {
         
         // 设置AI配置
         const ai = settings.ai || {
-          provider: 'openai',
-          model: 'gpt-3.5-turbo',
+          provider: 'qwen',
+          model: 'qwen3-max',
           api_key: '',
           temperature: 0.7,
           max_tokens: 1000,
           base_url: ''
         };
+        setSelectedProvider(ai.provider); // 更新选中的提供商状态
         aiForm.setFieldsValue({
           provider: ai.provider,
           model: ai.model,
@@ -352,12 +354,17 @@ const Settings = () => {
                     label="AI提供商"
                     rules={[{ required: true, message: '请选择AI提供商' }]}
                   >
-                    <Select placeholder="请选择AI提供商">
-                      <Option value="openai">OpenAI</Option>
-                      <Option value="google">Google Gemini</Option>
-                      <Option value="azure">Azure OpenAI</Option>
-                      <Option value="baidu">百度文心</Option>
-                      <Option value="ali">阿里通义千问</Option>
+                    <Select 
+                      placeholder="请选择AI提供商"
+                      onChange={(value) => {
+                        // 当提供商改变时，清空模型选择并更新状态
+                        setSelectedProvider(value);
+                        aiForm.setFieldsValue({ model: undefined });
+                      }}
+                    >
+                      <Option value="gemini">Gemini</Option>
+                      <Option value="qwen">Qwen</Option>
+                      <Option value="doubao">Doubao</Option>
                     </Select>
                   </Form.Item>
                 </Col>
@@ -368,13 +375,27 @@ const Settings = () => {
                     rules={[{ required: true, message: '请选择AI模型' }]}
                   >
                     <Select placeholder="请选择AI模型">
-                      <Option value="gpt-3.5-turbo">GPT-3.5 Turbo</Option>
-                      <Option value="gpt-4">GPT-4</Option>
-                      <Option value="gpt-4o">GPT-4o</Option>
-                      <Option value="gemini-2.5-flash">Gemini 2.5 Flash</Option>
-                      <Option value="gemini-pro">Gemini Pro</Option>
-                      <Option value="claude-3-opus">Claude 3 Opus</Option>
-                      <Option value="claude-3-sonnet">Claude 3 Sonnet</Option>
+                      {selectedProvider === 'gemini' ? (
+                        <>
+                          <Option value="gemini-2.5-flash">Gemini 2.5 Flash</Option>
+                          <Option value="gemini-2.5-pro">Gemini 2.5 Pro</Option>
+                        </>
+                      ) : selectedProvider === 'qwen' ? (
+                        <>
+                          <Option value="qwen3-max">Qwen3 Max</Option>
+                          <Option value="qwen3-max-preview">Qwen3 Max Preview</Option>
+                          <Option value="qwen-plus">Qwen Plus</Option>
+                          <Option value="qwen-flash">Qwen Flash</Option>
+                        </>
+                      ) : selectedProvider === 'doubao' ? (
+                        <>
+                          <Option value="Doubao-Seed-1.6">Doubao Seed 1.6</Option>
+                          <Option value="Doubao-Seed-1.6-thinking">Doubao Seed 1.6 Thinking</Option>
+                          <Option value="Doubao-seed-1.6-flash">Doubao Seed 1.6 Flash</Option>
+                        </>
+                      ) : (
+                        <Option value="" disabled>请先选择AI提供商</Option>
+                      )}
                     </Select>
                   </Form.Item>
                 </Col>
