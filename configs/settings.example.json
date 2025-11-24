@@ -8,7 +8,7 @@
     "base_url": ""
   },
   "audio": {
-    "tts_model": "qwen-tts-flash",
+    "tts_model": "qwen3-tts-flash",
     "male_voice": "Ethan",
     "female_voice": "Cherry",
     "default_voice": "Cherry",

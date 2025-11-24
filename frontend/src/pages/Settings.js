@@ -389,9 +389,9 @@ const Settings = () => {
                         </>
                       ) : selectedProvider === 'doubao' ? (
                         <>
-                          <Option value="Doubao-Seed-1.6">Doubao Seed 1.6</Option>
-                          <Option value="Doubao-Seed-1.6-thinking">Doubao Seed 1.6 Thinking</Option>
-                          <Option value="Doubao-seed-1.6-flash">Doubao Seed 1.6 Flash</Option>
+                          <Option value="doubao-seed-1-6-251015">Doubao Seed 1.6 (251015)</Option>
+                          <Option value="doubao-seed-1-6-flash-250828">Doubao Seed 1.6 Flash (250828)</Option>
+                          <Option value="doubao-seed-1-6-thinking-250715">Doubao Seed 1.6 Thinking (250715)</Option>
                         </>
                       ) : (
                         <Option value="" disabled>请先选择AI提供商</Option>
@@ -472,8 +472,8 @@ const Settings = () => {
                     rules={[{ required: true, message: '请选择TTS模型' }]}
                   >
                     <Select placeholder="请选择TTS模型">
-                      <Option value="qwen-tts">Qwen TTS（标准版）</Option>
-                      <Option value="qwen-tts-flash">Qwen TTS Flash（快速版）</Option>
+                      <Option value="qwen3-tts">Qwen3 TTS（标准版）</Option>
+                      <Option value="qwen3-tts-flash">Qwen3 TTS Flash（快速版）</Option>
                     </Select>
                   </Form.Item>
                 </Col>

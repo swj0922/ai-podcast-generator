@@ -45,6 +45,7 @@ from backend.db.model_usage_tracker import ModelUsageTracker
 
 # 从.env文件加载环境变量
 from dotenv import load_dotenv
+from backend.core.settings_manager import settings_manager
 load_dotenv()
 
 # 获取模型名称
@@ -57,7 +58,13 @@ def _env_bool(key: str, default: bool = True) -> bool:
     return raw.strip().lower() not in {"0", "false", "no", "off"}
 
 ENABLE_TTS = _env_bool("ENABLE_TTS", True)
-HAS_TTS_CREDENTIALS = bool(os.getenv("DASHSCOPE_API_KEY", "").strip())
+_tts_env_key = os.getenv("DASHSCOPE_API_KEY", "").strip()
+_tts_cfg_key = ""
+try:
+    _tts_cfg_key = settings_manager.get_ai_settings().get("api_key", "").strip()
+except Exception:
+    _tts_cfg_key = ""
+HAS_TTS_CREDENTIALS = bool(_tts_env_key or _tts_cfg_key)
 try:
     TTS_TIMEOUT_SECONDS = max(15, int(os.getenv("TTS_TIMEOUT_SECONDS", "90")))
 except ValueError:
@@ -268,8 +275,11 @@ async def chat_stream(message: str, type: str = "general", session_id: Optional[
         messages_list.append(user_msg)
         chat_memory.add_message("user", message)
         contents = chat_memory.get_conversation_history()
-        model = model_manager.get_model(MODEL_NAME)
-        print(f"🤖 [API] 已获取模型: {MODEL_NAME}")
+        # 从设置管理器获取最新的模型名称，确保设置更改后立即生效
+        ai_settings = settings_manager.get_ai_settings()
+        current_model_name = ai_settings.get("model") or MODEL_NAME
+        model = model_manager.get_model(current_model_name)
+        print(f"🤖 [API] 已获取模型: {current_model_name}")
         print(f"📝 [API] 当前消息列表长度: {len(messages_list)}")
         
         # 使用列表来存储current_chat_id，以便在闭包中修改
@@ -402,7 +412,10 @@ async def chat_stream(message: str, type: str = "general", session_id: Optional[
                             topic = func_args.get("topic")
                             language = func_args.get("language","chinese")
                             print(f"创建{chosen}代理，主题: {topic}, 语言: {language}")
-                            agent, voice_name, filename_prefix = get_agent_and_voice(chosen, MODEL_NAME)
+                            # 从设置管理器获取最新的模型名称
+                            ai_settings = settings_manager.get_ai_settings()
+                            current_model_name = ai_settings.get("model") or MODEL_NAME
+                            agent, voice_name, filename_prefix = get_agent_and_voice(chosen, current_model_name)
                             if chosen == "bedtime":
                                 gen = agent.run_streaming(topic, language, func_args.get("audience_age"))
                             else:
@@ -744,9 +757,9 @@ async def chat_stream(message: str, type: str = "general", session_id: Optional[
                     # 使用usage_metadata_ref中存储的信息，如果没有则使用默认值
                     usage_meta = usage_metadata_ref[0] if usage_metadata_ref[0] else {}
                     
-                    print(f"💾 [CHAT_STREAM] 准备记录模型使用情况: model={MODEL_NAME}, duration={(end_time - start_time).total_seconds()}s")
+                    print(f"💾 [CHAT_STREAM] 准备记录模型使用情况: model={current_model_name}, duration={(end_time - start_time).total_seconds()}s")
                     usage_tracker.log_model_usage(
-                        model_name=MODEL_NAME,
+                        model_name=current_model_name,
                         start_time=start_time,
                         end_time=end_time,
                         usage_metadata={
@@ -1025,7 +1038,10 @@ async def process_podcast_generation(podcast_id: str, topic: str, podcast_type: 
             # 更新进度
             podcasts_db[podcast_id]["progress"] = 30
             
-            agent, voice_name, _ = get_agent_and_voice(podcast_type, MODEL_NAME, audience_age)
+            # 从设置管理器获取最新的模型名称
+            ai_settings = settings_manager.get_ai_settings()
+            current_model_name = ai_settings.get("model") or MODEL_NAME
+            agent, voice_name, _ = get_agent_and_voice(podcast_type, current_model_name, audience_age)
             if podcast_type == "bedtime":
                 script_path = agent.run(topic, language, audience_age)
             else:
@@ -1564,7 +1580,7 @@ class SaveAISettings(BaseModel):
     base_url: str = ""
 
 class SaveAudioSettings(BaseModel):
-    tts_model: str = "qwen-tts-flash"
+    tts_model: str = "qwen3-tts-flash"
     male_voice: str = "Ethan"
     female_voice: str = "Cherry"
     default_voice: str = "Cherry"
@@ -1746,9 +1762,12 @@ async def confirm_generation(request: ConfirmGenerationRequest):
             from backend.agents.base import get_agent_and_voice
             from backend.tts.voice import script_to_final_audio
             
+            # 从设置管理器获取最新的模型名称
+            ai_settings = settings_manager.get_ai_settings()
+            current_model_name = ai_settings.get("model") or MODEL_NAME
             agent, voice_name, filename_prefix = get_agent_and_voice(
                 request.podcast_type, 
-                MODEL_NAME, 
+                current_model_name, 
                 request.audience_age
             )
             

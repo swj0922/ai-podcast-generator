@@ -42,9 +42,9 @@ AI配置用于控制大语言模型的行为。
     - `qwen-plus` - 增强版本
     - `qwen-flash` - 快速版本
   - **Doubao系列**: 
-    - `Doubao-Seed-1.6` - 标准版本
-    - `Doubao-Seed-1.6-thinking` - 思考版本
-    - `Doubao-seed-1.6-flash` - 快速版本
+    - `doubao-seed-1-6-251015` - 标准版本
+    - `doubao-seed-1-6-flash-250828` - 快速版本
+    - `doubao-seed-1-6-thinking-250715` - 思考版本
 
 - **API密钥 (api_key)**: 对应提供商的API密钥
 - **API基础URL (base_url)**: 可选，用于自定义API端点

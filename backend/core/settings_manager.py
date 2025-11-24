@@ -80,7 +80,7 @@ class SettingsManager:
     def get_audio_settings(self) -> Dict[str, Any]:
         """获取音频设置"""
         settings = self._load_settings()
-        return settings.get("audio", {
+        audio = settings.get("audio", {
             "tts_model": "qwen3-tts-flash",
             "male_voice": "Ethan",
             "female_voice": "Cherry",
@@ -90,6 +90,7 @@ class SettingsManager:
             "volume": 1.0,
             "output_format": "mp3"
         })
+        return audio
     
     def save_ai_settings(self, ai_settings: Dict[str, Any]) -> bool:
         """保存AI设置"""
