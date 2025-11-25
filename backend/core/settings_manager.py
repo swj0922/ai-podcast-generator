@@ -38,11 +38,7 @@ class SettingsManager:
                     "tts_model": "qwen3-tts-flash",
                     "male_voice": "Ethan",
                     "female_voice": "Cherry",
-                    "default_voice": "Cherry",
-                    "speed": 1.0,
-                    "pitch": 0,
-                    "volume": 1.0,
-                    "output_format": "mp3"
+                    "default_voice": "Cherry"
                 }
             }
             self._save_settings(default_settings)
@@ -84,11 +80,7 @@ class SettingsManager:
             "tts_model": "qwen3-tts-flash",
             "male_voice": "Ethan",
             "female_voice": "Cherry",
-            "default_voice": "Cherry",
-            "speed": 1.0,
-            "pitch": 0,
-            "volume": 1.0,
-            "output_format": "mp3"
+            "default_voice": "Cherry"
         })
         return audio
     
@@ -151,10 +143,7 @@ class SettingsManager:
             "model": audio_settings.get("tts_model", "qwen3-tts-flash"),
             "male_voice": audio_settings.get("male_voice", "Ethan"),
             "female_voice": audio_settings.get("female_voice", "Cherry"),
-            "default_voice": audio_settings.get("default_voice", "Cherry"),
-            "speed": audio_settings.get("speed", 1.0),
-            "pitch": audio_settings.get("pitch", 0),
-            "volume": audio_settings.get("volume", 1.0)
+            "default_voice": audio_settings.get("default_voice", "Cherry")
         }
 
 # 创建全局实例

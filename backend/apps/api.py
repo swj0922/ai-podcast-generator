@@ -196,6 +196,11 @@ async def chat_stream(message: str, type: str = "general", session_id: Optional[
         
         # 立即发送一个初始响应，确保连接建立
         async def event_iter():
+            # 在函数开始时获取模型名称，避免闭包问题
+            # 由于函数内部可能对 current_model_name 赋值，需要在这里重新获取
+            ai_settings_local = settings_manager.get_ai_settings()
+            model_name_for_tracking = ai_settings_local.get("model") or MODEL_NAME
+            
             # 发送初始连接确认事件
             yield "data: " + json.dumps({"type": "status", "text": "连接已建立，正在处理您的请求..."}) + "\n\n"
             
@@ -382,8 +387,8 @@ async def chat_stream(message: str, type: str = "general", session_id: Optional[
                                 print(f"创建{chosen}代理，主题: {topic}, 语言: {language}")
                                 # 从设置管理器获取最新的模型名称
                                 ai_settings = settings_manager.get_ai_settings()
-                                current_model_name = ai_settings.get("model") or MODEL_NAME
-                                agent, voice_name, filename_prefix = get_agent_and_voice(chosen, current_model_name)
+                                model_name_for_agent = ai_settings.get("model") or MODEL_NAME
+                                agent, voice_name, filename_prefix = get_agent_and_voice(chosen, model_name_for_agent)
                                 gen = agent.run_streaming(topic, language)
                                 script_text = ""
                                 print(f"开始流式生成{chosen}内容")
@@ -637,19 +642,32 @@ async def chat_stream(message: str, type: str = "general", session_id: Optional[
                 
                 # 记录模型使用情况
                 try:
-                    # 流式生成时，usage_metadata通常在最后一个chunk中，但我们已经处理完了
-                    # 使用usage_metadata_ref中存储的信息，如果没有则使用默认值
-                    usage_meta = usage_metadata_ref[0] if usage_metadata_ref[0] else {}
+                    # 流式生成时，usage_metadata可能不可用，使用len方法计算tokens
+                    # 计算prompt_tokens：统计所有输入消息的总字符长度
+                    prompt_text = ""
+                    for content in contents:
+                        role = content.get("role", "")
+                        text = content.get("text", "")
+                        if text:
+                            prompt_text += f"{role}: {text}\n"
+                    prompt_tokens = len(prompt_text) if prompt_text else len(message)
                     
-                    print(f"💾 [CHAT_STREAM] 准备记录模型使用情况: model={current_model_name}, duration={(end_time - start_time).total_seconds()}s")
+                    # 计算completion_tokens：使用完整响应的字符长度
+                    completion_tokens = len(full) if full else 0
+                    
+                    # 计算total_tokens
+                    total_tokens = prompt_tokens + completion_tokens
+                    
+                    print(f"💾 [CHAT_STREAM] 准备记录模型使用情况: model={model_name_for_tracking}, duration={(end_time - start_time).total_seconds()}s")
+                    print(f"💾 [CHAT_STREAM] prompt_tokens={prompt_tokens}, completion_tokens={completion_tokens}, total_tokens={total_tokens}")
                     usage_tracker.log_model_usage(
-                        model_name=current_model_name,
+                        model_name=model_name_for_tracking,
                         start_time=start_time,
                         end_time=end_time,
                         usage_metadata={
-                            'prompt_tokens': usage_meta.get('prompt_tokens', 0),
-                            'completion_tokens': usage_meta.get('completion_tokens', 0),
-                            'total_tokens': usage_meta.get('total_tokens', 0)
+                            'prompt_tokens': prompt_tokens,
+                            'completion_tokens': completion_tokens,
+                            'total_tokens': total_tokens
                         },
                         user_input=message[:500] if len(message) > 500 else message,  # 限制长度
                         model_response=full[:1000] if len(full) > 1000 else full,  # 限制长度

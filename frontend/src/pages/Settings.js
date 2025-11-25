@@ -81,11 +81,7 @@ const Settings = () => {
         tts_model: values.ttsModel || 'qwen-tts-flash',
         male_voice: values.maleVoice || 'Ethan',
         female_voice: values.femaleVoice || 'Cherry',
-        default_voice: values.defaultVoice || 'Cherry',
-        speed: values.speed || 1.0,
-        pitch: values.pitch || 0,
-        volume: values.volume || 1.0,
-        output_format: values.outputFormat || 'mp3'
+        default_voice: values.defaultVoice || 'Cherry'
       };
       await axios.post('/api/settings/audio', payload);
       message.success('音频设置保存成功');
@@ -221,21 +217,13 @@ const Settings = () => {
           tts_model: 'qwen-tts-flash',
           male_voice: 'Ethan',
           female_voice: 'Cherry',
-          default_voice: 'Cherry',
-          speed: 1.0,
-          pitch: 0,
-          volume: 1.0,
-          output_format: 'mp3'
+          default_voice: 'Cherry'
         };
         audioForm.setFieldsValue({
           ttsModel: audio.tts_model,
           maleVoice: audio.male_voice,
           femaleVoice: audio.female_voice,
-          defaultVoice: audio.default_voice,
-          speed: audio.speed,
-          pitch: audio.pitch,
-          volume: audio.volume,
-          outputFormat: audio.output_format
+          defaultVoice: audio.default_voice
         });
         
         setLoading(false);
@@ -519,50 +507,6 @@ const Settings = () => {
                     <Select placeholder="请选择男生音色">
                       <Option value="Ethan">Ethan</Option>
                       <Option value="Ryan">Ryan</Option>
-                    </Select>
-                  </Form.Item>
-                </Col>
-              </Row>
-              <Row gutter={16}>
-                <Col span={8}>
-                  <Form.Item
-                    name="speed"
-                    label="语速"
-                    rules={[{ type: 'number', min: 0.5, max: 2, message: '语速应在0.5-2之间' }]}
-                  >
-                    <InputNumber min={0.5} max={2} step={0.1} style={{ width: '100%' }} placeholder="1.0" />
-                  </Form.Item>
-                </Col>
-                <Col span={8}>
-                  <Form.Item
-                    name="pitch"
-                    label="音调"
-                    rules={[{ type: 'number', min: -10, max: 10, message: '音调应在-10到10之间' }]}
-                  >
-                    <InputNumber min={-10} max={10} style={{ width: '100%' }} placeholder="0" />
-                  </Form.Item>
-                </Col>
-                <Col span={8}>
-                  <Form.Item
-                    name="volume"
-                    label="音量"
-                    rules={[{ type: 'number', min: 0.1, max: 1, message: '音量应在0.1-1之间' }]}
-                  >
-                    <InputNumber min={0.1} max={1} step={0.1} style={{ width: '100%' }} placeholder="1.0" />
-                  </Form.Item>
-                </Col>
-              </Row>
-              <Row gutter={16}>
-                <Col span={12}>
-                  <Form.Item
-                    name="outputFormat"
-                    label="输出格式"
-                    rules={[{ required: true, message: '请选择输出格式' }]}
-                  >
-                    <Select placeholder="请选择输出格式">
-                      <Option value="mp3">MP3</Option>
-                      <Option value="wav">WAV</Option>
-                      <Option value="ogg">OGG</Option>
                     </Select>
                   </Form.Item>
                 </Col>
