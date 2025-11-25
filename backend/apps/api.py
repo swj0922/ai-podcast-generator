@@ -77,10 +77,12 @@ class ChatRequest(BaseModel):
     type: str = Field(default="general", description="聊天类型: general, science, bedtime, jokes")
     session_id: Optional[str] = Field(None, description="会话ID，用于维护对话上下文")
 
+'''
 class ChatResponse(BaseModel):
     response: str = Field(..., description="AI助手的回复")
     timestamp: str = Field(..., description="回复时间戳")
     session_id: str = Field(..., description="会话ID")
+'''
 
 class PodcastGenerateRequest(BaseModel):
     topic: str = Field(..., description="播客主题")
@@ -133,40 +135,6 @@ async def root():
 async def health_check():
     """健康检查端点"""
     return {"status": "healthy", "timestamp": datetime.now().isoformat()}
-
-@app.post("/api/chat", response_model=ChatResponse)
-async def chat(request: ChatRequest):
-    """聊天接口，处理用户消息并返回AI回复"""
-    try:
-        # 获取或创建会话ID
-        session_id = request.session_id or str(uuid.uuid4())
-        
-        # 记录开始时间
-        start_time = datetime.now()
-        
-        # 处理用户输入
-        response = process_user_input(request.message)
-        
-        # 记录结束时间
-        end_time = datetime.now()
-        duration = (end_time - start_time).total_seconds()
-        
-        # 检查响应是否包含音频信息
-        if isinstance(response, dict) and "audio" in response and "script" in response:
-            # 如果是音频生成结果，返回包含音频信息的响应
-            response_text = f"已成功生成播客音频: {response.get('title', '未命名播客')}"
-        else:
-            # 普通文本响应
-            response_text = response
-        
-        # 返回响应
-        return ChatResponse(
-            response=response_text,
-            timestamp=end_time.isoformat(),
-            session_id=session_id
-        )
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"处理聊天请求失败: {str(e)}")
 
 @app.get("/api/chat/stream")
 async def chat_stream(message: str, type: str = "general", session_id: Optional[str] = None, chat_id: Optional[int] = None):
@@ -325,202 +293,268 @@ async def chat_stream(message: str, type: str = "general", session_id: Optional[
                             func_args = json.loads(tool_args_buf)
                         except Exception:
                             func_args = {}
-                    if "topic" not in func_args:
-                        func_args["topic"] = message
-                    if "type" not in func_args and chosen_type:
-                        func_args["type"] = chosen_type if chosen_type in ["news","jokes","bedtime","science"] else "science"
-                    if "language" not in func_args:
-                        func_args["language"] = "chinese"
-                    event_data = json.dumps({"type": "status", "text": "正在生成播客脚本..."})
-                    print(f"发送status事件: {event_data}")
-                    yield f"data: {event_data}\n\n"
+                    
+                    print(f"🔧 [CHAT_STREAM] 执行工具调用: {func}, 参数: {func_args}")
+                    
                     audio = None
                     script = None
+                    tool_result_text = ""
+                    
                     try:
-                        if func_args.get("type") == "news":
-                            from backend.apps.pipeline import PodcastPipeline
-                            pipeline = PodcastPipeline()
-                            result = pipeline.broadcast_pipeline(
-                                specific_topic=func_args.get("topic"),
-                                language=func_args.get("language", "chinese")
-                            )
-                            audio = result.get("final_audio")
-                            script = result.get("broadcast_file")
-                        else:
-                            from backend.agents.base import get_agent_and_voice
-                            from backend.tts.voice import script_to_final_audio
-                            chosen = func_args.get("type")
-                            topic = func_args.get("topic")
-                            language = func_args.get("language","chinese")
-                            print(f"创建{chosen}代理，主题: {topic}, 语言: {language}")
-                            # 从设置管理器获取最新的模型名称
-                            ai_settings = settings_manager.get_ai_settings()
-                            current_model_name = ai_settings.get("model") or MODEL_NAME
-                            agent, voice_name, filename_prefix = get_agent_and_voice(chosen, current_model_name)
-                            gen = agent.run_streaming(topic, language)
-                            script_text = ""
-                            print(f"开始流式生成{chosen}内容")
-                            for tok in gen:
-                                if tok:
-                                    print(f"脚本流式token: {str(tok)[:100]}")
-                                    script_text += tok
-                                    full += tok  # 将工具生成的内容也累积到full中
-                                    # 确保每次发送完整的事件
-                                    event_data = json.dumps({"type": "token", "text": tok, "session_id": sid})
-                                    print(f"发送token事件: {event_data}")
-                                    yield f"data: {event_data}\n\n"
-                            print(f"{chosen}内容生成完成，长度: {len(script_text)}")
-                            
-                            # 初始化音频生成标志（在检测相似度之前）
-                            # 直接启用音频生成
-                            audio_generation_enabled = True
-                            
-                            # 检测相似度
-                            event_data = json.dumps({"type": "status", "text": "正在检测内容相似度..."})
+                        # 处理 get_hot_topic 工具
+                        if func == "get_hot_topic":
+                            event_data = json.dumps({"type": "status", "text": "正在获取热点话题..."})
                             print(f"发送status事件: {event_data}")
                             yield f"data: {event_data}\n\n"
                             
-                            from backend.agents.similarity_checker import check_similarity, store_script_to_vector_db
-                            similarity_result = check_similarity(
-                                script_text=script_text.strip(),
-                                podcast_type=filename_prefix,
-                                similarity_threshold=0.8
-                            )
+                            # 执行获取热点话题
+                            num = func_args.get("num", 5)  # 默认获取5个
+                            result = get_hot_topic(num=num)
                             
-                            # 如果存在相似内容，发送相似度警告事件
-                            if similarity_result["has_similar"]:
-                                most_similar = similarity_result["most_similar"]
-                                similar_count = similarity_result["similar_count"]
-                                
-                                similarity_data = {
-                                    "type": "similarity_warning",
-                                    "has_similar": True,
-                                    "similar_count": similar_count,
-                                    "most_similar": {
-                                        "topic": most_similar["metadata"].get("topic", "未知"),
-                                        "similarity": most_similar["similarity"],
-                                        "text_preview": most_similar["text"][:200] + "..." if len(most_similar["text"]) > 200 else most_similar["text"]
-                                    },
-                                    "similar_scripts": [
-                                        {
-                                            "topic": s["metadata"].get("topic", "未知"),
-                                            "similarity": s["similarity"],
-                                            "timestamp": s["metadata"].get("timestamp", "")
-                                        }
-                                        for s in similarity_result["similar_scripts"]
-                                    ]
-                                }
-                                event_data = json.dumps(similarity_data)
-                                print(f"发送similarity_warning事件: 找到{similar_count}个相似内容")
-                                yield f"data: {event_data}\n\n"
-                                
-                                # 等待用户决定是否重新生成
-                                # 这里我们发送一个需要用户响应的事件
-                                # 由于是流式响应，我们需要暂存当前状态
-                                # 用户可以通过新的API端点来决定是否重新生成
-                                
-                                # 暂时保存脚本（标记为待确认）
-                                ts = time.strftime("%Y%m%d_%H%M%S")
-                                out_dir = os.path.join("data", "output", "text")
-                                os.makedirs(out_dir, exist_ok=True)
-                                script_path = os.path.join(out_dir, f"{ts}_{filename_prefix}_broadcast_script_pending.txt")
-                                with open(script_path, "w", encoding="utf-8") as f:
-                                    f.write(script_text.strip())
-                                script_abs_path = os.path.abspath(script_path)
-                                
-                                # 发送等待确认事件，包含脚本路径
-                                confirm_data = {
-                                    "type": "awaiting_confirmation",
-                                    "script_path": script_abs_path,
-                                    "script_text": script_text.strip(),
-                                    "topic": topic,
-                                    "podcast_type": filename_prefix,
-                                    "language": language,
-                                    "similar_scripts": similarity_result["similar_scripts"]
-                                }
-                                event_data = json.dumps(confirm_data)
-                                print(f"发送awaiting_confirmation事件")
-                                yield f"data: {event_data}\n\n"
-                                
-                                # 不继续生成音频，等待用户确认
-                                # 退出工具调用处理
-                                audio = None
-                                script = script_abs_path
-                                event_data = json.dumps({"type": "result", "audio": None, "script": script, "needs_confirmation": True})
-                                print(f"发送result事件（需要确认）: {event_data}")
-                                yield f"data: {event_data}\n\n"
-                            else:
-                                # 没有相似内容，继续正常流程
-                                print(f"未发现相似内容，继续生成流程")
-                                
-                                # 保存脚本
-                                ts = time.strftime("%Y%m%d_%H%M%S")
-                                out_dir = os.path.join("data", "output", "text")
-                                os.makedirs(out_dir, exist_ok=True)
-                                script_path = os.path.join(out_dir, f"{ts}_{filename_prefix}_broadcast_script.txt")
-                                with open(script_path, "w", encoding="utf-8") as f:
-                                    f.write(script_text.strip())
-                                script_abs_path = os.path.abspath(script_path)
-                                
-                                # 存储到向量数据库
-                                store_script_to_vector_db(
-                                    script_text=script_text.strip(),
-                                    podcast_type=filename_prefix,
-                                    topic=topic,
-                                    script_path=script_abs_path
+                            tool_result_text = f"获取到热点话题：{result}"
+                            full += tool_result_text
+                            
+                            # 发送结果
+                            event_data = json.dumps({"type": "token", "text": tool_result_text, "session_id": sid})
+                            print(f"发送token事件: {event_data}")
+                            yield f"data: {event_data}\n\n"
+                            
+                            # 发送工具完成事件
+                            event_data = json.dumps({"type": "result", "text": tool_result_text})
+                            print(f"发送result事件: {event_data}")
+                            yield f"data: {event_data}\n\n"
+                        
+                        # 处理 upload_voice 工具
+                        elif func == "upload_voice":
+                            event_data = json.dumps({"type": "status", "text": "正在上传播客..."})
+                            print(f"发送status事件: {event_data}")
+                            yield f"data: {event_data}\n\n"
+                            
+                            # 执行上传播客
+                            title = func_args.get("title", "")
+                            if not title:
+                                raise ValueError("缺少必需的参数: title")
+                            
+                            result = upload_episode_to_buzzsprout(title=title)
+                            
+                            tool_result_text = f"已上传播客：{result}"
+                            full += tool_result_text
+                            
+                            # 发送结果
+                            event_data = json.dumps({"type": "token", "text": tool_result_text, "session_id": sid})
+                            print(f"发送token事件: {event_data}")
+                            yield f"data: {event_data}\n\n"
+                            
+                            # 发送工具完成事件
+                            event_data = json.dumps({"type": "result", "text": tool_result_text})
+                            print(f"发送result事件: {event_data}")
+                            yield f"data: {event_data}\n\n"
+                        
+                        # 处理 generate_podcast 工具
+                        elif func == "generate_podcast":
+                            # 为 generate_podcast 设置默认参数
+                            if "topic" not in func_args:
+                                func_args["topic"] = message
+                            if "type" not in func_args and chosen_type:
+                                func_args["type"] = chosen_type if chosen_type in ["news","jokes","bedtime","science"] else "science"
+                            if "language" not in func_args:
+                                func_args["language"] = "chinese"
+                            
+                            event_data = json.dumps({"type": "status", "text": "正在生成播客脚本..."})
+                            print(f"发送status事件: {event_data}")
+                            yield f"data: {event_data}\n\n"
+                            
+                            if func_args.get("type") == "news":
+                                from backend.apps.pipeline import PodcastPipeline
+                                pipeline = PodcastPipeline()
+                                result = pipeline.broadcast_pipeline(
+                                    specific_topic=func_args.get("topic"),
+                                    language=func_args.get("language", "chinese")
                                 )
+                                audio = result.get("final_audio")
+                                script = result.get("broadcast_file")
+                            else:
+                                from backend.agents.base import get_agent_and_voice
+                                from backend.tts.voice import script_to_final_audio
+                                chosen = func_args.get("type")
+                                topic = func_args.get("topic")
+                                language = func_args.get("language","chinese")
+                                print(f"创建{chosen}代理，主题: {topic}, 语言: {language}")
+                                # 从设置管理器获取最新的模型名称
+                                ai_settings = settings_manager.get_ai_settings()
+                                current_model_name = ai_settings.get("model") or MODEL_NAME
+                                agent, voice_name, filename_prefix = get_agent_and_voice(chosen, current_model_name)
+                                gen = agent.run_streaming(topic, language)
+                                script_text = ""
+                                print(f"开始流式生成{chosen}内容")
+                                for tok in gen:
+                                    if tok:
+                                        print(f"脚本流式token: {str(tok)[:100]}")
+                                        script_text += tok
+                                        full += tok  # 将工具生成的内容也累积到full中
+                                        # 确保每次发送完整的事件
+                                        event_data = json.dumps({"type": "token", "text": tok, "session_id": sid})
+                                        print(f"发送token事件: {event_data}")
+                                        yield f"data: {event_data}\n\n"
+                                print(f"{chosen}内容生成完成，长度: {len(script_text)}")
                                 
-                                audio = None
-                                script = script_abs_path
-                            
-                            # 只有在没有相似内容时才直接生成音频
-                            if audio_generation_enabled and not similarity_result["has_similar"]:
-                                event_data = json.dumps({"type": "status", "text": "正在合成语音..."})
+                                # 初始化音频生成标志（在检测相似度之前）
+                                # 直接启用音频生成
+                                audio_generation_enabled = True
+                                
+                                # 检测相似度
+                                event_data = json.dumps({"type": "status", "text": "正在检测内容相似度..."})
                                 print(f"发送status事件: {event_data}")
                                 yield f"data: {event_data}\n\n"
-                                try:
-                                    final_audio, abs_script = await asyncio.wait_for(
-                                        asyncio.to_thread(script_to_final_audio, script_abs_path, voice_name=voice_name),
-                                        timeout=TTS_TIMEOUT_SECONDS
-                                    )
-                                    audio = final_audio
-                                    script = abs_script
-                                except asyncio.TimeoutError:
-                                    warning_msg = "语音合成超时，已提供文本脚本"
-                                    print(f"⚠️ [CHAT_STREAM] {warning_msg}")
-                                    event_data = json.dumps({"type": "status", "text": warning_msg})
-                                    yield f"data: {event_data}\n\n"
-                                except Exception as audio_err:
-                                    warning_msg = f"语音合成失败，将仅返回脚本文本: {audio_err}"
-                                    print(f"❌ [CHAT_STREAM] {warning_msg}")
-                                    event_data = json.dumps({"type": "status", "text": "语音合成失败，已提供脚本"})
-                                    yield f"data: {event_data}\n\n"
                                 
-                            # 只有在没有相似内容时才发送最终result事件
-                            if not similarity_result["has_similar"]:
-                                event_data = json.dumps({"type": "result", "audio": audio, "script": script})
-                                print(f"发送result事件: {event_data}")
-                                yield f"data: {event_data}\n\n"
+                                from backend.agents.similarity_checker import check_similarity, store_script_to_vector_db
+                                similarity_result = check_similarity(
+                                    script_text=script_text.strip(),
+                                    podcast_type=filename_prefix,
+                                    similarity_threshold=0.8
+                                )
+                                
+                                # 如果存在相似内容，发送相似度警告事件
+                                if similarity_result["has_similar"]:
+                                    most_similar = similarity_result["most_similar"]
+                                    similar_count = similarity_result["similar_count"]
+                                    
+                                    similarity_data = {
+                                        "type": "similarity_warning",
+                                        "has_similar": True,
+                                        "similar_count": similar_count,
+                                        "most_similar": {
+                                            "topic": most_similar["metadata"].get("topic", "未知"),
+                                            "similarity": most_similar["similarity"],
+                                            "text_preview": most_similar["text"][:200] + "..." if len(most_similar["text"]) > 200 else most_similar["text"]
+                                        },
+                                        "similar_scripts": [
+                                            {
+                                                "topic": s["metadata"].get("topic", "未知"),
+                                                "similarity": s["similarity"],
+                                                "timestamp": s["metadata"].get("timestamp", "")
+                                            }
+                                            for s in similarity_result["similar_scripts"]
+                                        ]
+                                    }
+                                    event_data = json.dumps(similarity_data)
+                                    print(f"发送similarity_warning事件: 找到{similar_count}个相似内容")
+                                    yield f"data: {event_data}\n\n"
+                                    
+                                    # 等待用户决定是否重新生成
+                                    # 这里我们发送一个需要用户响应的事件
+                                    # 由于是流式响应，我们需要暂存当前状态
+                                    # 用户可以通过新的API端点来决定是否重新生成
+                                    
+                                    # 暂时保存脚本（标记为待确认）
+                                    ts = time.strftime("%Y%m%d_%H%M%S")
+                                    out_dir = os.path.join("data", "output", "text")
+                                    os.makedirs(out_dir, exist_ok=True)
+                                    script_path = os.path.join(out_dir, f"{ts}_{filename_prefix}_broadcast_script_pending.txt")
+                                    with open(script_path, "w", encoding="utf-8") as f:
+                                        f.write(script_text.strip())
+                                    script_abs_path = os.path.abspath(script_path)
+                                    
+                                    # 发送等待确认事件，包含脚本路径
+                                    confirm_data = {
+                                        "type": "awaiting_confirmation",
+                                        "script_path": script_abs_path,
+                                        "script_text": script_text.strip(),
+                                        "topic": topic,
+                                        "podcast_type": filename_prefix,
+                                        "language": language,
+                                        "similar_scripts": similarity_result["similar_scripts"]
+                                    }
+                                    event_data = json.dumps(confirm_data)
+                                    print(f"发送awaiting_confirmation事件")
+                                    yield f"data: {event_data}\n\n"
+                                    
+                                    # 不继续生成音频，等待用户确认
+                                    # 退出工具调用处理
+                                    audio = None
+                                    script = script_abs_path
+                                    event_data = json.dumps({"type": "result", "audio": None, "script": script, "needs_confirmation": True})
+                                    print(f"发送result事件（需要确认）: {event_data}")
+                                    yield f"data: {event_data}\n\n"
+                                else:
+                                    # 没有相似内容，继续正常流程
+                                    print(f"未发现相似内容，继续生成流程")
+                                    
+                                    # 保存脚本
+                                    ts = time.strftime("%Y%m%d_%H%M%S")
+                                    out_dir = os.path.join("data", "output", "text")
+                                    os.makedirs(out_dir, exist_ok=True)
+                                    script_path = os.path.join(out_dir, f"{ts}_{filename_prefix}_broadcast_script.txt")
+                                    with open(script_path, "w", encoding="utf-8") as f:
+                                        f.write(script_text.strip())
+                                    script_abs_path = os.path.abspath(script_path)
+                                    
+                                    # 存储到向量数据库
+                                    store_script_to_vector_db(
+                                        script_text=script_text.strip(),
+                                        podcast_type=filename_prefix,
+                                        topic=topic,
+                                        script_path=script_abs_path
+                                    )
+                                    
+                                    audio = None
+                                    script = script_abs_path
+                                
+                                # 只有在没有相似内容时才直接生成音频
+                                if audio_generation_enabled and not similarity_result["has_similar"]:
+                                    event_data = json.dumps({"type": "status", "text": "正在合成语音..."})
+                                    print(f"发送status事件: {event_data}")
+                                    yield f"data: {event_data}\n\n"
+                                    try:
+                                        final_audio, abs_script = await asyncio.wait_for(
+                                            asyncio.to_thread(script_to_final_audio, script_abs_path, voice_name=voice_name),
+                                            timeout=TTS_TIMEOUT_SECONDS
+                                        )
+                                        audio = final_audio
+                                        script = abs_script
+                                    except asyncio.TimeoutError:
+                                        warning_msg = "语音合成超时，已提供文本脚本"
+                                        print(f"⚠️ [CHAT_STREAM] {warning_msg}")
+                                        event_data = json.dumps({"type": "status", "text": warning_msg})
+                                        yield f"data: {event_data}\n\n"
+                                    except Exception as audio_err:
+                                        warning_msg = f"语音合成失败，将仅返回脚本文本: {audio_err}"
+                                        print(f"❌ [CHAT_STREAM] {warning_msg}")
+                                        event_data = json.dumps({"type": "status", "text": "语音合成失败，已提供脚本"})
+                                        yield f"data: {event_data}\n\n"
+                                    
+                                # 只有在没有相似内容时才发送最终result事件
+                                if not similarity_result["has_similar"]:
+                                    event_data = json.dumps({"type": "result", "audio": audio, "script": script})
+                                    print(f"发送result事件: {event_data}")
+                                    yield f"data: {event_data}\n\n"
                     except Exception as e:
                         event_data = json.dumps({"type": "error", "error": str(e)})
                         print(f"发送error事件: {event_data}")
                         yield f"data: {event_data}\n\n"
+                        tool_result_text = f"工具执行失败: {str(e)}"
+                        full += tool_result_text
                     
                     # 工具调用完成，将工具结果添加到对话历史
-                    # 检查是否需要等待用户确认（存在相似内容）
-                    needs_confirmation = similarity_result.get("has_similar", False)
+                    # 对于 generate_podcast 工具，检查是否需要等待用户确认（存在相似内容）
+                    needs_confirmation = False
+                    if func == "generate_podcast":
+                        needs_confirmation = similarity_result.get("has_similar", False)
+                        
+                        if needs_confirmation:
+                            if not tool_result_text:
+                                tool_result_text = f"已生成播客脚本，但检测到{similarity_result['similar_count']}个相似内容，正在等待您的确认..."
+                        else:
+                            if not tool_result_text:
+                                tool_result_text = f"已成功生成播客：{func_args.get('topic', '')}"
+                                if audio and script:
+                                    tool_result_text += f"，音频文件：{os.path.basename(audio)}"
                     
-                    if needs_confirmation:
-                        tool_result_text = f"已生成播客脚本，但检测到{similarity_result['similar_count']}个相似内容，正在等待您的确认..."
-                    else:
-                        tool_result_text = f"已成功生成播客：{func_args.get('topic', '')}"
-                        if audio and script:
-                            tool_result_text += f"，音频文件：{os.path.basename(audio)}"
-                    
+                    # 对于 get_hot_topic 和 upload_voice，tool_result_text 已经在上面设置了
                     # 将工具结果添加到chat_memory，以便模型继续生成
                     if full:
                         chat_memory.add_message("assistant", full)
-                    else:
+                    elif tool_result_text:
                         full = tool_result_text
                         chat_memory.add_message("assistant", tool_result_text)
                     
@@ -1117,38 +1151,6 @@ async def delete_audio_file(audio_id: str):
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"删除音频文件失败: {str(e)}")
 
-@app.post("/api/podcasts/{podcast_id}/upload")
-async def upload_podcast(podcast_id: str, title: str = Form(...)):
-    """上传播客到平台"""
-    if podcast_id not in podcasts_db:
-        raise HTTPException(status_code=404, detail="播客不存在")
-    
-    try:
-        result = upload_episode_to_buzzsprout(title)
-        
-        # 更新播客状态
-        podcasts_db[podcast_id]["uploaded"] = True
-        podcasts_db[podcast_id]["upload_result"] = result
-        
-        return {
-            "message": "播客上传成功",
-            "result": result
-        }
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"上传播客失败: {str(e)}")
-
-@app.get("/api/hot-topics")
-async def get_hot_topics(num: int = 10):
-    """获取热点话题"""
-    try:
-        topics = get_hot_topic(num)
-        return {
-            "topics": topics,
-            "count": len(topics)
-        }
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"获取热点话题失败: {str(e)}")
-
 @app.get("/api/stream-audio")
 async def stream_audio(path: str):
     """流式传输音频文件"""
@@ -1627,7 +1629,6 @@ async def confirm_generation(request: ConfirmGenerationRequest):
                     f"语言: {request.language}\n"
                     f"任务: 生成儿童睡前故事播客独白，温柔舒缓，用词简单，时长约5-8分钟。\n"
                     f"主题: {request.topic if request.topic else '不限'}\n"
-                    f"适龄: {age}岁\n"
                     f"要求: 单人旁白；积极、友善；结尾包含助眠提示。"
                 )
             else:  # science
