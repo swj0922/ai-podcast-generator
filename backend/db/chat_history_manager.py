@@ -82,10 +82,12 @@ class ChatHistoryManager:
     def _get_connection(self):
         """获取数据库连接"""
         try:
+            # 检测是否连接
             if not self.connection or not self.connection.is_connected():
                 self.connection = mysql.connector.connect(**self.db_config)
             else:
                 try:
+                    # 使用ping再检测一次
                     self.connection.ping(reconnect=True, attempts=1, delay=0)
                 except Exception:
                     self.connection = mysql.connector.connect(**self.db_config)
@@ -106,7 +108,7 @@ class ChatHistoryManager:
             user_id: 用户ID
             title: 对话标题
             messages: 消息列表，格式为 [{"type": "user|ai", "content": "...", "timestamp": "..."}, ...]
-            chat_id: 如果提供，则更新该记录；否则创建新记录
+            chat_id: 对话id，如果提供，则更新该记录；否则创建新记录
             
         Returns:
             聊天记录ID
@@ -191,6 +193,7 @@ class ChatHistoryManager:
             WHERE user_id = %s AND deleted_at IS NULL
             """
             cursor.execute(count_query, (user_id,))
+            # 获取查询结果的第一行，从该行中获取名为 "total" 的列值
             total = cursor.fetchone()['total']
             
             # 获取分页数据
@@ -273,7 +276,7 @@ class ChatHistoryManager:
                 cursor.close()
                 return None
             
-            # 解析JSON内容
+            # 聊天记录是以json格式存储的，解析JSON内容
             messages = json.loads(row['content']) if isinstance(row['content'], str) else row['content']
             
             result = {
@@ -292,7 +295,7 @@ class ChatHistoryManager:
             print(f"获取聊天记录详情时出错: {e}")
             raise
     
-    def delete_chat(self, chat_id: int, hard_delete: bool = False) -> bool:
+    def delete_chat(self, chat_id: int, hard_delete: bool = True) -> bool:
         """
         删除聊天记录（软删除或硬删除）
         
@@ -321,6 +324,7 @@ class ChatHistoryManager:
                 cursor.execute(delete_query, (chat_id,))
             
             conn.commit()
+            # cursor.rowcount 最近一次 execute 操作影响的行数
             success = cursor.rowcount > 0
             cursor.close()
             
@@ -330,7 +334,7 @@ class ChatHistoryManager:
             print(f"删除聊天记录时出错: {e}")
             raise
     
-    def delete_chats(self, chat_ids: List[int], hard_delete: bool = False) -> int:
+    def delete_chats(self, chat_ids: List[int], hard_delete: bool = True) -> int:
         """
         批量删除聊天记录
         

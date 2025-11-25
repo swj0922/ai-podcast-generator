@@ -35,7 +35,7 @@ def check_similarity(
             script_text=script_text,
             podcast_type=podcast_type,
             similarity_threshold=similarity_threshold,
-            top_k=10
+            top_k=5
         )
         
         has_similar = len(similar_scripts) > 0

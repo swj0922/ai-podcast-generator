@@ -56,7 +56,7 @@ class PodcastAgent:
                 yield tok
         print("流式生成完成")
 
-def get_agent_and_voice(chosen_type: str, model_name: str, audience_age: int | None = None):
+def get_agent_and_voice(chosen_type: str, model_name: str):
     if chosen_type == "jokes":
         from backend.agents.jokes_agent import JokesAgent
         return JokesAgent(model_name), "Cherry", "jokes"

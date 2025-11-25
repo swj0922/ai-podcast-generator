@@ -182,12 +182,15 @@ const ChatInterface = () => {
       setMessages(prev => [...prev, { key: aiKey, type: 'ai', content: '', timestamp: new Date().toLocaleTimeString() }]);
       
       let url = apiUrl(`/api/chat/stream?message=${encodeURIComponent(currentInput)}`);
+      // 如果存在当前聊天ID (currentChatId)，将其作为参数添加到URL
+      // 这样后端可以将消息关联到特定的聊天会话
       if (currentChatId) {
         url += `&chat_id=${currentChatId}`;
       }
 
       let accumulatedContent = '';
       let receivedFirstToken = false;
+      // 创建一个与服务器的持久连接，可以接收实时数据流
       const es = new EventSource(url);
       streamRef.current = es;
 
@@ -200,8 +203,13 @@ const ChatInterface = () => {
               setLoading(false);
             }
             accumulatedContent += data.text;
+            /*  prev 参数代表当前最新的消息列表状态
+                对消息列表中的每个消息项执行映射操作
+                m 代表当前遍历到的消息对象
+                检查当前消息的key是否等于AI消息的key(aiKey)
+                确保只有AI消息被更新，其他消息（如用户消息）保持原样  */
             setMessages(prev => prev.map(m => m.key === aiKey ? { ...m, content: accumulatedContent } : m));
-            setTimeout(scrollToBottom, 0);
+            setTimeout(scrollToBottom, 0);  // 将聊天区域滚动到最新消息位置
           } else if (data.type === 'status') {
             if (!receivedFirstToken && data.text === '连接已建立，正在处理您的请求...') return;
             accumulatedContent += '\n[' + data.text + ']';
@@ -214,8 +222,8 @@ const ChatInterface = () => {
             setLoading(false);
           } else if (data.type === 'awaiting_confirmation') {
             setConfirmationData(data);
-            setConfirmationVisible(true);
-            accumulatedContent += '\n[等待用户确认]';
+            setConfirmationVisible(true);  // 显示确认对话框
+            accumulatedContent += '\n[等待用户确认]';  
             setMessages(prev => prev.map(m => m.key === aiKey ? { ...m, content: accumulatedContent } : m));
             setLoading(false);
           } else if (data.type === 'result') {
@@ -629,8 +637,8 @@ const ChatInterface = () => {
             transition: 'all 0.3s'
           }}>
             <TextArea
-              value={inputValue}
-              onChange={e => setInputValue(e.target.value)}
+              value={inputValue}  // 将文本区域的值绑定到 inputValue 状态变量
+              onChange={e => setInputValue(e.target.value)}  // 当用户输入内容时，更新 inputValue 状态
               placeholder="输入想要制作的播客主题、风格或内容..."
               autoSize={{ minRows: 1, maxRows: 6 }}
               bordered={false}

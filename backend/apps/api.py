@@ -51,24 +51,8 @@ load_dotenv()
 # 获取模型名称
 MODEL_NAME = os.getenv("MODEL_NAME", "gemini-2.5-flash")
 
-def _env_bool(key: str, default: bool = True) -> bool:
-    raw = os.getenv(key)
-    if raw is None:
-        return default
-    return raw.strip().lower() not in {"0", "false", "no", "off"}
-
-ENABLE_TTS = _env_bool("ENABLE_TTS", True)
-_tts_env_key = os.getenv("DASHSCOPE_API_KEY", "").strip()
-_tts_cfg_key = ""
-try:
-    _tts_cfg_key = settings_manager.get_ai_settings().get("api_key", "").strip()
-except Exception:
-    _tts_cfg_key = ""
-HAS_TTS_CREDENTIALS = bool(_tts_env_key or _tts_cfg_key)
-try:
-    TTS_TIMEOUT_SECONDS = max(15, int(os.getenv("TTS_TIMEOUT_SECONDS", "90")))
-except ValueError:
-    TTS_TIMEOUT_SECONDS = 90
+# TTS超时设置
+TTS_TIMEOUT_SECONDS = 30
 
 # 创建FastAPI应用
 app = FastAPI(
@@ -77,13 +61,13 @@ app = FastAPI(
     version="1.0.0"
 )
 
-# 配置CORS
+# 配置CORS(跨源资源共享)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],  # 生产环境中应该设置为具体的前端域名
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_credentials=True,  # 允许请求携带认证信息（如 cookies、Authorization 头等）
+    allow_methods=["*"],  # 允许所有 HTTP 方法（GET、POST、PUT、DELETE 等）
+    allow_headers=["*"],  # 允许所有请求头
     expose_headers=["Access-Control-Allow-Origin", "Access-Control-Allow-Credentials"]
 )
 
@@ -102,7 +86,6 @@ class PodcastGenerateRequest(BaseModel):
     topic: str = Field(..., description="播客主题")
     type: str = Field(..., description="播客类型: news, jokes, bedtime, science")
     language: str = Field(default="chinese", description="语言: chinese, english")
-    audience_age: Optional[int] = Field(None, description="目标受众年龄（仅睡前故事需要）")
     description: Optional[str] = Field(None, description="详细描述")
 
 class PodcastInfo(BaseModel):
@@ -150,50 +133,6 @@ async def root():
 async def health_check():
     """健康检查端点"""
     return {"status": "healthy", "timestamp": datetime.now().isoformat()}
-
-@app.get("/api/test/db")
-async def test_database():
-    """测试数据库连接和保存功能"""
-    try:
-        # 测试聊天记录保存
-        test_messages = [
-            {"type": "user", "content": "测试消息", "timestamp": datetime.now().strftime("%H:%M:%S")},
-            {"type": "ai", "content": "测试回复", "timestamp": datetime.now().strftime("%H:%M:%S")}
-        ]
-        test_chat_id = chat_history_manager.create_or_update_chat(
-            user_id="test",
-            title="数据库测试",
-            messages=test_messages,
-            chat_id=None
-        )
-        
-        # 测试模型使用记录
-        usage_tracker.log_model_usage(
-            model_name="test-model",
-            start_time=datetime.now(),
-            end_time=datetime.now(),
-            usage_metadata={"prompt_tokens": 10, "completion_tokens": 20, "total_tokens": 30},
-            user_input="测试输入",
-            model_response="测试输出",
-            function_call=""
-        )
-        
-        return {
-            "success": True,
-            "message": "数据库测试成功",
-            "test_chat_id": test_chat_id,
-            "chat_history_db": chat_history_manager.db_config['database'],
-            "model_usage_db": usage_tracker.db_config['database']
-        }
-    except Exception as e:
-        import traceback
-        traceback.print_exc()
-        return {
-            "success": False,
-            "error": str(e),
-            "chat_history_db": chat_history_manager.db_config['database'],
-            "model_usage_db": usage_tracker.db_config['database']
-        }
 
 @app.post("/api/chat", response_model=ChatResponse)
 async def chat(request: ChatRequest):
@@ -251,6 +190,7 @@ async def chat_stream(message: str, type: str = "general", session_id: Optional[
         if current_chat_id:
             try:
                 print(f"📖 [API] 加载历史消息，chat_id={current_chat_id}")
+                # 从数据库中获取对应chat_id的聊天记录
                 chat_detail = chat_history_manager.get_chat_detail(current_chat_id)
                 if chat_detail:
                     messages_list = chat_detail["messages"]
@@ -274,6 +214,7 @@ async def chat_stream(message: str, type: str = "general", session_id: Optional[
         }
         messages_list.append(user_msg)
         chat_memory.add_message("user", message)
+        # 加上最新用户请求的完整对话内容
         contents = chat_memory.get_conversation_history()
         # 从设置管理器获取最新的模型名称，确保设置更改后立即生效
         ai_settings = settings_manager.get_ai_settings()
@@ -416,10 +357,7 @@ async def chat_stream(message: str, type: str = "general", session_id: Optional[
                             ai_settings = settings_manager.get_ai_settings()
                             current_model_name = ai_settings.get("model") or MODEL_NAME
                             agent, voice_name, filename_prefix = get_agent_and_voice(chosen, current_model_name)
-                            if chosen == "bedtime":
-                                gen = agent.run_streaming(topic, language, func_args.get("audience_age"))
-                            else:
-                                gen = agent.run_streaming(topic, language)
+                            gen = agent.run_streaming(topic, language)
                             script_text = ""
                             print(f"开始流式生成{chosen}内容")
                             for tok in gen:
@@ -434,7 +372,8 @@ async def chat_stream(message: str, type: str = "general", session_id: Optional[
                             print(f"{chosen}内容生成完成，长度: {len(script_text)}")
                             
                             # 初始化音频生成标志（在检测相似度之前）
-                            audio_generation_enabled = ENABLE_TTS and HAS_TTS_CREDENTIALS
+                            # 直接启用音频生成
+                            audio_generation_enabled = True
                             
                             # 检测相似度
                             event_data = json.dumps({"type": "status", "text": "正在检测内容相似度..."})
@@ -534,7 +473,7 @@ async def chat_stream(message: str, type: str = "general", session_id: Optional[
                                 audio = None
                                 script = script_abs_path
                             
-                            # 只有在没有相似内容时才生成音频
+                            # 只有在没有相似内容时才直接生成音频
                             if audio_generation_enabled and not similarity_result["has_similar"]:
                                 event_data = json.dumps({"type": "status", "text": "正在合成语音..."})
                                 print(f"发送status事件: {event_data}")
@@ -556,9 +495,6 @@ async def chat_stream(message: str, type: str = "general", session_id: Optional[
                                     print(f"❌ [CHAT_STREAM] {warning_msg}")
                                     event_data = json.dumps({"type": "status", "text": "语音合成失败，已提供脚本"})
                                     yield f"data: {event_data}\n\n"
-                            elif not similarity_result["has_similar"]:
-                                reason = "未启用语音合成" if not ENABLE_TTS else "缺少语音合成凭证"
-                                print(f"ℹ️ [CHAT_STREAM] {reason}，仅返回脚本内容。")
                                 
                             # 只有在没有相似内容时才发送最终result事件
                             if not similarity_result["has_similar"]:
@@ -598,94 +534,8 @@ async def chat_stream(message: str, type: str = "general", session_id: Optional[
                         print(f"⚠️ [CHAT_STREAM] 检测到相似内容，跳过第二轮模型调用，等待用户确认")
                         stream_ended = True
                     else:
-                        # 工具调用后，需要再次调用模型生成最终回复
-                        print(f"🔄 [CHAT_STREAM] 工具调用完成，准备调用模型生成最终回复")
-                        print(f"🔄 [CHAT_STREAM] 当前full内容: {full[:100]}...")
-                    
-                    # 再次调用模型，传入工具结果（添加超时保护）
-                    # 只有在不需要确认时才执行第二轮调用
-                    if not needs_confirmation:
-                        try:
-                            # 将工具结果作为助手补充信息，避免不支持的tool角色
-                            chat_memory.add_message("assistant", tool_result_text)
-                            
-                            # 获取更新后的对话历史
-                            updated_contents = chat_memory.get_conversation_history()
-                            
-                            # 再次调用模型生成最终回复
-                            print(f"🔄 [CHAT_STREAM] 开始第二轮模型调用生成最终回复")
-                            second_stream_result = model.stream_generate_with_tools(updated_contents, tools)
-                            
-                            # 处理第二轮生成的流（添加超时保护）
-                            second_full = ""
-                            max_iterations = 10000  # 防止无限循环
-                            iteration_count = 0
-                            last_event_time = datetime.now()
-                            
-                            for second_ev in second_stream_result:
-                                iteration_count += 1
-                                if iteration_count > max_iterations:
-                                    print(f"⚠️ [CHAT_STREAM] 第二轮生成迭代次数过多，强制结束")
-                                    break
-                                
-                                # 检查超时（30秒无新事件则超时）
-                                if (datetime.now() - last_event_time).total_seconds() > 30:
-                                    print(f"⚠️ [CHAT_STREAM] 第二轮生成超时，强制结束")
-                                    break
-                                
-                                if not second_ev:
-                                    continue
-                                
-                                last_event_time = datetime.now()
-                                print(f"收到第二轮事件: {second_ev}")
-                                
-                                if isinstance(second_ev, dict):
-                                    if second_ev.get("type") == "usage" or "usage_metadata" in second_ev:
-                                        # 合并usage_metadata
-                                        second_usage = second_ev.get("usage_metadata", second_ev.get("usage", {}))
-                                        if usage_metadata_ref[0]:
-                                            usage_metadata_ref[0] = {
-                                                "prompt_tokens": usage_metadata_ref[0].get("prompt_tokens", 0) + second_usage.get("prompt_tokens", 0),
-                                                "completion_tokens": usage_metadata_ref[0].get("completion_tokens", 0) + second_usage.get("completion_tokens", 0),
-                                                "total_tokens": usage_metadata_ref[0].get("total_tokens", 0) + second_usage.get("total_tokens", 0)
-                                            }
-                                        else:
-                                            usage_metadata_ref[0] = second_usage
-                                    elif second_ev.get("type") == "token" and second_ev.get("text"):
-                                        text = second_ev.get("text")
-                                        second_full += text
-                                        full += text  # 累积到总内容中
-                                        event_data = json.dumps({"type": "token", "text": text, "session_id": sid})
-                                        yield f"data: {event_data}\n\n"
-                                    elif second_ev.get("type") == "finish":
-                                        stream_ended = True
-                                        print(f"✅ [CHAT_STREAM] 第二轮生成完成: {second_ev.get('reason', 'unknown')}")
-                                        break  # 收到finish事件，跳出循环
-                                    elif second_ev.get("type") == "error":
-                                        print(f"❌ [CHAT_STREAM] 第二轮生成出错: {second_ev.get('error', 'unknown')}")
-                                        stream_ended = True
-                                        break
-                                elif isinstance(second_ev, str):
-                                    second_full += second_ev
-                                    full += second_ev
-                                    event_data = json.dumps({"type": "token", "text": second_ev, "session_id": sid})
-                                    yield f"data: {event_data}\n\n"
-                            
-                            print(f"✅ [CHAT_STREAM] 第二轮生成完成，内容长度: {len(second_full)}")
-                            # 确保stream_ended被设置
-                            if not stream_ended:
-                                stream_ended = True
-                                print(f"⚠️ [CHAT_STREAM] 第二轮生成完成但未收到finish事件，手动设置stream_ended=True")
-                        except Exception as second_error:
-                            print(f"❌ [CHAT_STREAM] 第二轮模型调用失败: {second_error}")
-                            import traceback
-                            traceback.print_exc()
-                            # 即使失败，也继续使用工具生成的内容
-                            stream_ended = True
-                    else:
-                        # 如果跳过了第二轮调用（因为需要确认），确保stream_ended被设置
                         stream_ended = True
-                        print(f"⚠️ [CHAT_STREAM] 已跳过第二轮模型调用，等待用户确认")
+
                 else:
                     # 没有工具调用，确保stream_ended被设置
                     if not stream_ended:
@@ -903,7 +753,7 @@ async def save_chat_history(request: Dict[str, Any]):
         raise HTTPException(status_code=500, detail=f"保存聊天记录失败: {str(e)}")
 
 @app.delete("/api/chat/history/{chat_id}")
-async def delete_chat_history(chat_id: int, hard_delete: bool = False):
+async def delete_chat_history(chat_id: int, hard_delete: bool = True):
     """删除聊天记录"""
     try:
         success = chat_history_manager.delete_chat(chat_id, hard_delete=hard_delete)
@@ -925,7 +775,7 @@ async def delete_chat_histories(request: Dict[str, Any]):
     """批量删除聊天记录"""
     try:
         chat_ids = request.get("chat_ids", [])
-        hard_delete = request.get("hard_delete", False)
+        hard_delete = request.get("hard_delete", True)
         
         if not chat_ids:
             raise HTTPException(status_code=400, detail="聊天记录ID列表不能为空")
@@ -968,7 +818,6 @@ async def generate_podcast(request: PodcastGenerateRequest, background_tasks: Ba
             "script_file": None,
             "topic": request.topic,
             "language": request.language,
-            "audience_age": request.audience_age,
             "description": request.description,
             "progress": 0
         }
@@ -980,7 +829,6 @@ async def generate_podcast(request: PodcastGenerateRequest, background_tasks: Ba
             request.topic,
             request.type,
             request.language,
-            request.audience_age,
             request.description
         )
         
@@ -993,8 +841,7 @@ async def generate_podcast(request: PodcastGenerateRequest, background_tasks: Ba
         raise HTTPException(status_code=500, detail=f"启动播客生成任务失败: {str(e)}")
 
 async def process_podcast_generation(podcast_id: str, topic: str, podcast_type: str, 
-                                    language: str, audience_age: Optional[int], 
-                                    description: Optional[str]):
+                                    language: str, description: Optional[str]):
     """后台处理播客生成任务"""
     try:
         # 更新进度
@@ -1041,10 +888,8 @@ async def process_podcast_generation(podcast_id: str, topic: str, podcast_type: 
             # 从设置管理器获取最新的模型名称
             ai_settings = settings_manager.get_ai_settings()
             current_model_name = ai_settings.get("model") or MODEL_NAME
-            agent, voice_name, _ = get_agent_and_voice(podcast_type, current_model_name, audience_age)
+            agent, voice_name, _ = get_agent_and_voice(podcast_type, current_model_name)
             if podcast_type == "bedtime":
-                script_path = agent.run(topic, language, audience_age)
-            else:
                 script_path = agent.run(topic, language)
             
             # 更新进度
@@ -1687,7 +1532,7 @@ class ConfirmGenerationRequest(BaseModel):
     podcast_type: str = Field(..., description="播客类型")
     language: str = Field(default="chinese", description="语言")
     similar_scripts: List[Dict] = Field(default=[], description="相似脚本列表")
-    audience_age: Optional[int] = Field(None, description="受众年龄（睡前故事）")
+    
 
 @app.post("/api/podcasts/confirm-generation")
 async def confirm_generation(request: ConfirmGenerationRequest):
@@ -1733,18 +1578,17 @@ async def confirm_generation(request: ConfirmGenerationRequest):
             
             # 生成音频
             audio_file = None
-            if ENABLE_TTS and HAS_TTS_CREDENTIALS:
-                try:
-                    from backend.tts.voice import script_to_final_audio
-                    from backend.core.settings_manager import settings_manager
-                    tts_cfg = settings_manager.get_tts_config()
-                    if request.podcast_type == "science":
-                        voice_name = tts_cfg.get("male_voice", "Ethan")
-                    else:
-                        voice_name = tts_cfg.get("default_voice", "Cherry")
-                    audio_file, _ = script_to_final_audio(final_script_path, voice_name=voice_name)
-                except Exception as e:
-                    print(f"生成音频失败: {e}")
+            try:
+                from backend.tts.voice import script_to_final_audio
+                from backend.core.settings_manager import settings_manager
+                tts_cfg = settings_manager.get_tts_config()
+                if request.podcast_type == "science":
+                    voice_name = tts_cfg.get("male_voice", "Ethan")
+                else:
+                    voice_name = tts_cfg.get("default_voice", "Cherry")
+                audio_file, _ = script_to_final_audio(final_script_path, voice_name=voice_name)
+            except Exception as e:
+                print(f"生成音频失败: {e}")
             
             return {
                 "success": True,
@@ -1767,8 +1611,7 @@ async def confirm_generation(request: ConfirmGenerationRequest):
             current_model_name = ai_settings.get("model") or MODEL_NAME
             agent, voice_name, filename_prefix = get_agent_and_voice(
                 request.podcast_type, 
-                current_model_name, 
-                request.audience_age
+                current_model_name
             )
             
             # 构建原始提示词
@@ -1780,7 +1623,6 @@ async def confirm_generation(request: ConfirmGenerationRequest):
                     f"要求: 单人旁白，不包含对话角色标签；避免不当内容；结尾简短收束。"
                 )
             elif request.podcast_type == "bedtime":
-                age = request.audience_age if request.audience_age else 6
                 original_prompt = (
                     f"语言: {request.language}\n"
                     f"任务: 生成儿童睡前故事播客独白，温柔舒缓，用词简单，时长约5-8分钟。\n"
@@ -1825,11 +1667,10 @@ async def confirm_generation(request: ConfirmGenerationRequest):
             
             # 生成音频
             audio_file = None
-            if ENABLE_TTS and HAS_TTS_CREDENTIALS:
-                try:
-                    audio_file, _ = script_to_final_audio(new_script_path, voice_name=voice_name)
-                except Exception as e:
-                    print(f"生成音频失败: {e}")
+            try:
+                audio_file, _ = script_to_final_audio(new_script_path, voice_name=voice_name)
+            except Exception as e:
+                print(f"生成音频失败: {e}")
             
             # 删除旧的待确认脚本
             if os.path.exists(request.script_path):

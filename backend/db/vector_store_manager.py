@@ -33,7 +33,7 @@ class VectorStoreManager:
         
         # 初始化ChromaDB客户端
         self.client = chromadb.PersistentClient(
-            path=persist_directory,
+            path=persist_directory,  # 指定数据库文件的存储路径
             settings=Settings(
                 anonymized_telemetry=False,
                 allow_reset=True
@@ -130,34 +130,7 @@ class VectorStoreManager:
             
         except Exception as e:
             print(f"⚠️ 添加脚本失败: {e}")
-            # 尝试重新初始化collection
-            try:
-                print("尝试重新初始化collection...")
-                self._collection = None
-                self._ensure_collection()
-                # 重试添加
-                if timestamp is None:
-                    timestamp = datetime.now().isoformat()
-                doc_id = f"{podcast_type}_{timestamp.replace(':', '-').replace('.', '-')}"
-                metadata = {
-                    "type": podcast_type,
-                    "topic": topic,
-                    "script_path": script_path,
-                    "timestamp": timestamp,
-                    "length": len(script_text)
-                }
-                self.collection.add(
-                    documents=[script_text],
-                    metadatas=[metadata],
-                    ids=[doc_id]
-                )
-                print(f"✅ 重试成功，已添加脚本，ID: {doc_id}")
-                return doc_id
-            except Exception as retry_error:
-                print(f"❌ 重试添加脚本也失败: {retry_error}")
-                import traceback
-                traceback.print_exc()
-                raise
+       
     
     def search_similar_scripts(
         self, 
@@ -226,42 +199,8 @@ class VectorStoreManager:
             
         except Exception as e:
             print(f"⚠️ 搜索相似脚本失败: {e}")
-            # 尝试重新初始化collection
-            try:
-                print("尝试重新初始化collection...")
-                self._collection = None
-                self._ensure_collection()
-                # 重试一次
-                results = self.collection.query(
-                    query_texts=[script_text],
-                    n_results=top_k,
-                    where={"type": podcast_type}
-                )
-                # 处理结果
-                similar_scripts = []
-                if results['ids'] and len(results['ids'][0]) > 0:
-                    ids = results['ids'][0]
-                    documents = results['documents'][0]
-                    metadatas = results['metadatas'][0]
-                    distances = results['distances'][0]
-                    for i in range(len(ids)):
-                        similarity = 1.0 - (distances[i] / 2.0)
-                        if similarity >= similarity_threshold:
-                            similar_scripts.append({
-                                "id": ids[i],
-                                "text": documents[i],
-                                "metadata": metadatas[i],
-                                "similarity": similarity
-                            })
-                similar_scripts.sort(key=lambda x: x['similarity'], reverse=True)
-                print(f"✅ 重试成功，找到 {len(similar_scripts)} 个相似脚本")
-                return similar_scripts
-            except Exception as retry_error:
-                print(f"❌ 重试也失败: {retry_error}")
-                import traceback
-                traceback.print_exc()
-                return []
-    
+            
+            
     def get_script_by_id(self, doc_id: str) -> Optional[Dict]:
         """
         根据ID获取脚本
