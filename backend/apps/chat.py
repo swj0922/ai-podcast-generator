@@ -14,6 +14,7 @@ from backend.db.model_usage_tracker import ModelUsageTracker
 
 # 导入模型管理器
 from backend.db.model_manager import model_manager
+from backend.core.utils import select_voice_name
 
 # 定义获取热点的函数信息
 get_hot_topic_declaration = {
@@ -255,20 +256,13 @@ def process_user_input(user_input):
         elif func_name == "synthesize_audio":
             func_start_time = time.time()
             try:
-                from backend.tts.voice import text_to_speech
-                from backend.audio.pcmtomp3 import pcm_to_wav
+                from backend.tts.voice import text_to_final_audio
                 from backend.core.settings_manager import settings_manager
                 podcast_type = func_args.get("type")
                 voice_name_arg = func_args.get("voice_name")
                 provided_text = func_args.get("script_text") or func_args.get("text")
                 tts_cfg = settings_manager.get_tts_config()
-                if voice_name_arg:
-                    voice_name = voice_name_arg
-                else:
-                    if podcast_type == "science":
-                        voice_name = tts_cfg.get("male_voice", "Ethan")
-                    else:
-                        voice_name = tts_cfg.get("default_voice", "Cherry")
+                voice_name = voice_name_arg or select_voice_name(podcast_type, tts_cfg)
                 history = chat_memory.get_conversation_history()
                 script_text = provided_text
                 if not script_text:
@@ -278,17 +272,7 @@ def process_user_input(user_input):
                             break
                 if not script_text:
                     raise ValueError("未找到可合成的播客文本")
-                out_dir = os.path.join("data", "output", "audio")
-                os.makedirs(out_dir, exist_ok=True)
-                ts = time.strftime("%Y%m%d_%H%M%S")
-                pcm_file = os.path.join(out_dir, f"{ts}_merged_broadcast.pcm")
-                text_to_speech(script_text, voice_name, pcm_file)
-                wav_file = pcm_file.replace(".pcm", ".wav")
-                try:
-                    pcm_to_wav(pcm_file, wav_file, sample_rate=24000, bit_depth=16, channels=1)
-                    final_audio = wav_file
-                except Exception:
-                    final_audio = pcm_file
+                final_audio = text_to_final_audio(script_text, voice_name)
                 result = {"audio": final_audio}
                 chat_memory.add_message("assistant", f"已合成音频：{result}")
                 return result

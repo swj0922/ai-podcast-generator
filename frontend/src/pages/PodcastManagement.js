@@ -14,6 +14,9 @@ import {
 } from '@ant-design/icons';
 import axios from 'axios';
 
+const API_BASE = process.env.REACT_APP_API_BASE || (window.location.port === '3000' ? 'http://localhost:5000' : '');
+const apiUrl = (path) => (API_BASE ? `${API_BASE}${path}` : path);
+
  
 
 const PodcastManagement = () => {
@@ -24,7 +27,7 @@ const PodcastManagement = () => {
   // 删除音频文件
   const deleteAudioFile = async (id) => {
     try {
-      await axios.delete(`/api/audio-files/${id}`);
+      await axios.delete(apiUrl(`/api/audio-files/${id}`));
       message.success('音频文件已删除');
       setAudioFiles(prev => prev.filter(item => item.id !== id));
     } catch (error) {
@@ -45,7 +48,7 @@ const PodcastManagement = () => {
             <audio 
               controls 
               style={{ width: '100%' }}
-              src={`/api/audio-files/${record.id}`}
+              src={apiUrl(`/api/audio-files/${record.id}`)}
             >
               您的浏览器不支持音频播放
             </audio>
@@ -69,7 +72,7 @@ const PodcastManagement = () => {
   const downloadAudioFile = async (record) => {
     try {
       // 使用实际的API端点下载音频
-      const response = await axios.get(`/api/audio-files/${record.id}`, {
+      const response = await axios.get(apiUrl(`/api/audio-files/${record.id}`), {
         responseType: 'blob'
       });
       
@@ -104,7 +107,7 @@ const PodcastManagement = () => {
     fetchAudioFilesRef.current = true;
     setLoading(true);
     try {
-      const response = await axios.get('/api/audio-files');
+      const response = await axios.get(apiUrl('/api/audio-files'));
       setAudioFiles(response.data || []);
     } catch (error) {
       console.error('获取音频文件列表失败:', error);

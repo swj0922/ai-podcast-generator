@@ -11,6 +11,7 @@ import dashscope
 from dashscope.audio.qwen_tts_realtime import QwenTtsRealtime, QwenTtsRealtimeCallback, AudioFormat
 from dashscope.audio.qwen_tts import SpeechSynthesizer
 from dotenv import load_dotenv
+from backend.core.utils import chunk_text
 
 load_dotenv()
 
@@ -471,6 +472,36 @@ def merge_audio_files(audio_files, output_filename):
         return output_filename
     except Exception as e:
         raise e
+
+def text_to_final_audio(text, voice_name=None, output_dir=os.path.join('data','output','audio')):
+    from backend.audio.pcmtomp3 import pcm_to_wav
+    from backend.core.settings_manager import settings_manager
+    if not os.path.exists(output_dir):
+        os.makedirs(output_dir)
+    ts = time.strftime('%Y%m%d_%H%M%S')
+    pcm_file = os.path.join(output_dir, f"{ts}_merged_broadcast.pcm")
+    t = (text or '').strip()
+    if not t:
+        raise ValueError('文本为空')
+    if voice_name is None:
+        tts_config = settings_manager.get_tts_config()
+        voice_name = tts_config.get('default_voice', 'Cherry')
+    chunks = chunk_text(t, max_len=500)
+    if len(chunks) > 1:
+        parts = []
+        for i, c in enumerate(chunks, 1):
+            part_pcm = os.path.join(output_dir, f"{ts}_part_{i:03d}.pcm")
+            text_to_speech(c, voice_name, part_pcm)
+            parts.append(part_pcm)
+        merge_audio_files(parts, pcm_file)
+    else:
+        text_to_speech(t, voice_name, pcm_file)
+    wav_file = pcm_file.replace('.pcm', '.wav')
+    try:
+        pcm_to_wav(pcm_file, wav_file, sample_rate=24000, bit_depth=16, channels=1)
+        return wav_file
+    except Exception:
+        return pcm_file
 
 def process_broadcast_to_speech(broadcast_file_path, output_dir=os.path.join('data','output','audio')):
     """

@@ -13,12 +13,11 @@ import json
 import asyncio
 from datetime import datetime
 from typing import Optional, List, Dict, Any
-from pathlib import Path
+import hashlib
 
-from fastapi import FastAPI, HTTPException, BackgroundTasks, UploadFile, File, Form
+from fastapi import FastAPI, HTTPException, BackgroundTasks
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, HTMLResponse, StreamingResponse
-import hashlib
 from pydantic import BaseModel, Field
 import uvicorn
 import mysql.connector
@@ -31,7 +30,7 @@ if project_root not in sys.path:
     sys.path.insert(0, project_root)
 
 # 导入项目模块
-from backend.apps.chat import process_user_input, chat_memory, tools
+from backend.apps.chat import chat_memory, tools
 from backend.apps.pipeline import PodcastPipeline
 from backend.core.hot_topic import get_hot_topic
 from backend.integrations.upload import upload_episode_to_buzzsprout
@@ -46,13 +45,10 @@ from backend.db.model_usage_tracker import ModelUsageTracker
 # 从.env文件加载环境变量
 from dotenv import load_dotenv
 from backend.core.settings_manager import settings_manager
+from backend.core.utils import select_voice_name, get_media_type_by_ext, infer_podcast_type
 load_dotenv()
 
-# 获取模型名称
 MODEL_NAME = os.getenv("MODEL_NAME", "gemini-2.5-flash")
-
-# TTS超时设置
-TTS_TIMEOUT_SECONDS = 30
 
 # 创建FastAPI应用
 app = FastAPI(
@@ -112,8 +108,6 @@ class AudioFileInfo(BaseModel):
 # 内存存储（生产环境中应该使用数据库）
 podcasts_db = {}
 audio_files_db = {}
-chat_sessions = {}
-generation_tasks = {}
 
 # 初始化聊天记录管理器
 chat_history_manager = ChatHistoryManager()
@@ -217,25 +211,14 @@ async def chat_stream(message: str, type: str = "general", session_id: Optional[
             chosen_type = type
             similarity_result = {"has_similar": False}
             allowed_types = {"news", "jokes", "bedtime", "science"}
-            if chosen_type not in allowed_types and chosen_type != "general":
+            if chosen_type not in allowed_types:
                 chosen_type = "general"
-            try:
-                if chosen_type == "general":
-                    m = message.lower()
-                    if ("笑话" in message) or ("joke" in m):
-                        chosen_type = "jokes"
-                    elif ("睡前" in message) or ("bedtime" in m):
-                        chosen_type = "bedtime"
-                    elif ("科普" in message) or ("science" in m):
-                        chosen_type = "science"
-            except Exception:
-                pass
+            if chosen_type == "general":
+                chosen_type = infer_podcast_type(message)
             
             print(f"选择的类型: {chosen_type}")
             
-            # 用于存储usage_metadata和response对象
-            usage_metadata_ref = [{}]
-            response_obj = None
+            
             
             try:
                 print("开始流式生成内容")
@@ -254,10 +237,7 @@ async def chat_stream(message: str, type: str = "general", session_id: Optional[
                         continue
                     print(f"收到事件: {ev}")
                     if isinstance(ev, dict):
-                        # 检查是否有usage_metadata
-                        if ev.get("type") == "usage" or "usage_metadata" in ev:
-                            usage_metadata_ref[0] = ev.get("usage_metadata", ev.get("usage", {}))
-                        elif ev.get("type") == "finish" and ev.get("reason") == "tool_calls":
+                        if ev.get("type") == "finish" and ev.get("reason") == "tool_calls":
                             # 工具调用，需要执行工具，然后继续生成
                             tool_call_occurred = True
                             print(f"🔧 [CHAT_STREAM] 收到工具调用finish事件，准备执行工具")
@@ -533,8 +513,7 @@ async def chat_stream(message: str, type: str = "general", session_id: Optional[
                     # 处理合成音频工具
                     elif func == "synthesize_audio":
                         try:
-                            from backend.tts.voice import text_to_speech, merge_audio_files
-                            from backend.audio.pcmtomp3 import pcm_to_wav
+                            from backend.tts.voice import text_to_final_audio
                             podcast_type = func_args.get("type")
                             voice_name_arg = func_args.get("voice_name")
                             script_text = func_args.get("script_text")
@@ -542,58 +521,10 @@ async def chat_stream(message: str, type: str = "general", session_id: Optional[
                             print(f"发送status事件: {event_data}")
                             yield f"data: {event_data}\n\n"
                             tts_cfg = settings_manager.get_tts_config()
-                            if voice_name_arg:
-                                voice_name = voice_name_arg
-                            else:
-                                if podcast_type == "science":
-                                    voice_name = tts_cfg.get("male_voice", "Ethan")
-                                else:
-                                    voice_name = tts_cfg.get("default_voice", "Cherry")
+                            voice_name = voice_name_arg or select_voice_name(podcast_type, tts_cfg)
                             if not script_text:
                                 raise ValueError("未找到可合成的播客文本")
-                            out_dir = os.path.join("data", "output", "audio")
-                            os.makedirs(out_dir, exist_ok=True)
-                            ts = time.strftime("%Y%m%d_%H%M%S")
-                            pcm_file = os.path.join(out_dir, f"{ts}_merged_broadcast.pcm")
-                            text_clean = script_text.strip()
-                            if len(text_clean) > 500:
-                                import re
-                                sentences = re.split(r"(?<=[。！？!?])\s+|\n+", text_clean)
-                                chunks = []
-                                buf = ""
-                                for s in sentences:
-                                    s = s.strip()
-                                    if not s:
-                                        continue
-                                    if len(s) > 500:
-                                        i = 0
-                                        while i < len(s):
-                                            chunks.append(s[i:i+500])
-                                            i += 500
-                                        continue
-                                    if not buf:
-                                        buf = s
-                                    elif len(buf) + 1 + len(s) <= 500:
-                                        buf = buf + " " + s
-                                    else:
-                                        chunks.append(buf)
-                                        buf = s
-                                if buf:
-                                    chunks.append(buf)
-                                audio_parts = []
-                                for i, chunk in enumerate(chunks, 1):
-                                    part_pcm = os.path.join(out_dir, f"{ts}_part_{i:03d}.pcm")
-                                    await asyncio.to_thread(text_to_speech, chunk, voice_name, part_pcm)
-                                    audio_parts.append(part_pcm)
-                                await asyncio.to_thread(merge_audio_files, audio_parts, pcm_file)
-                            else:
-                                await asyncio.to_thread(text_to_speech, text_clean, voice_name, pcm_file)
-                            wav_file = pcm_file.replace(".pcm", ".wav")
-                            try:
-                                await asyncio.to_thread(pcm_to_wav, pcm_file, wav_file, 24000, 16, 1)
-                                final_audio = wav_file
-                            except Exception:
-                                final_audio = pcm_file
+                            final_audio = await asyncio.to_thread(text_to_final_audio, script_text.strip(), voice_name)
                             tool_audio = final_audio
                             tool_script = None
                             tool_result_text = f"已合成音频：{os.path.basename(final_audio)}"
@@ -639,10 +570,7 @@ async def chat_stream(message: str, type: str = "general", session_id: Optional[
                         stream_ended = True
                         print(f"⚠️ [CHAT_STREAM] 流已结束但stream_ended未设置，手动设置stream_ended=True")
                 
-                # 确保stream_ended被设置（无论是否有工具调用）
-                if not stream_ended:
-                    stream_ended = True
-                    print(f"⚠️ [CHAT_STREAM] 流已结束但stream_ended未设置，手动设置stream_ended=True")
+                
                 
                 # 记录结束时间
                 end_time = datetime.now()
@@ -1072,12 +1000,7 @@ async def get_podcast_audio(podcast_id: str):
     if not audio_file or not os.path.exists(audio_file):
         raise HTTPException(status_code=404, detail="播客音频文件不存在")
     
-    if audio_file.endswith('.wav'):
-        media_type = 'audio/wav'
-    elif audio_file.endswith('.pcm'):
-        media_type = 'audio/pcm'
-    else:
-        media_type = 'audio/mpeg'
+    media_type = get_media_type_by_ext(audio_file)
     return FileResponse(
         path=audio_file,
         filename=os.path.basename(audio_file),
@@ -1201,15 +1124,7 @@ async def stream_audio(path: str):
     if not path or not os.path.exists(path):
         raise HTTPException(status_code=404, detail="音频文件不存在")
     
-    # 确定MIME类型
-    if path.endswith('.mp3'):
-        media_type = 'audio/mpeg'
-    elif path.endswith('.wav'):
-        media_type = 'audio/wav'
-    elif path.endswith('.pcm'):
-        media_type = 'audio/pcm'
-    else:
-        media_type = 'application/octet-stream'
+    media_type = get_media_type_by_ext(path)
     
     return FileResponse(
         path=path,
@@ -1228,15 +1143,7 @@ async def download_audio(path: str):
     # 获取文件名
     filename = os.path.basename(path)
     
-    # 确定MIME类型
-    if path.endswith('.mp3'):
-        media_type = 'audio/mpeg'
-    elif path.endswith('.wav'):
-        media_type = 'audio/wav'
-    elif path.endswith('.pcm'):
-        media_type = 'audio/pcm'
-    else:
-        media_type = 'application/octet-stream'
+    media_type = get_media_type_by_ext(path)
     
     return FileResponse(
         path=path,
@@ -1590,65 +1497,15 @@ class SynthesizeAudioRequest(BaseModel):
 async def synthesize_audio(request: SynthesizeAudioRequest):
     try:
         from backend.core.settings_manager import settings_manager
+        from backend.tts.voice import text_to_final_audio, script_to_final_audio
         tts_cfg = settings_manager.get_tts_config()
-        if request.voice_name:
-            voice_name = request.voice_name
-        else:
-            if request.type == "science":
-                voice_name = tts_cfg.get("male_voice", "Ethan")
-            else:
-                voice_name = tts_cfg.get("default_voice", "Cherry")
+        voice_name = request.voice_name or select_voice_name(request.type, tts_cfg)
         if request.text and request.text.strip():
-            from backend.tts.voice import text_to_speech, merge_audio_files
-            from backend.audio.pcmtomp3 import pcm_to_wav
-            out_dir = os.path.join("data", "output", "audio")
-            os.makedirs(out_dir, exist_ok=True)
-            ts = time.strftime("%Y%m%d_%H%M%S")
-            pcm_file = os.path.join(out_dir, f"{ts}_merged_broadcast.pcm")
-            text_clean = request.text.strip()
-            if len(text_clean) > 500:
-                import re
-                sentences = re.split(r"(?<=[。！？!?])\s+|\n+", text_clean)
-                chunks = []
-                buf = ""
-                for s in sentences:
-                    s = s.strip()
-                    if not s:
-                        continue
-                    if len(s) > 500:
-                        i = 0
-                        while i < len(s):
-                            chunks.append(s[i:i+500])
-                            i += 500
-                        continue
-                    if not buf:
-                        buf = s
-                    elif len(buf) + 1 + len(s) <= 500:
-                        buf = buf + " " + s
-                    else:
-                        chunks.append(buf)
-                        buf = s
-                if buf:
-                    chunks.append(buf)
-                audio_parts = []
-                for i, chunk in enumerate(chunks, 1):
-                    part_pcm = os.path.join(out_dir, f"{ts}_part_{i:03d}.pcm")
-                    await asyncio.to_thread(text_to_speech, chunk, voice_name, part_pcm)
-                    audio_parts.append(part_pcm)
-                await asyncio.to_thread(merge_audio_files, audio_parts, pcm_file)
-            else:
-                await asyncio.to_thread(text_to_speech, text_clean, voice_name, pcm_file)
-            wav_file = pcm_file.replace(".pcm", ".wav")
-            try:
-                await asyncio.to_thread(pcm_to_wav, pcm_file, wav_file, 24000, 16, 1)
-                final_audio = wav_file
-            except Exception:
-                final_audio = pcm_file
+            final_audio = await asyncio.to_thread(text_to_final_audio, request.text.strip(), voice_name)
             return {"success": True, "audio_path": final_audio, "script_path": None, "voice_name": voice_name}
         if request.script_path:
             if not os.path.exists(request.script_path):
                 raise HTTPException(status_code=404, detail="脚本文件不存在")
-            from backend.tts.voice import script_to_final_audio
             audio_file, abs_script = script_to_final_audio(request.script_path, voice_name=voice_name)
             return {"success": True, "audio_path": audio_file, "script_path": abs_script, "voice_name": voice_name}
         raise HTTPException(status_code=400, detail="缺少文本或脚本路径")

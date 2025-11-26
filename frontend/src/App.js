@@ -8,11 +8,13 @@ import {
   UserOutlined,
   MenuFoldOutlined,
   MenuUnfoldOutlined,
+  SoundOutlined,
 } from '@ant-design/icons';
 import { Routes, Route, useNavigate, useLocation } from 'react-router-dom';
 import DatabaseVisualization from './pages/DatabaseVisualization';
 import PodcastManagement from './pages/PodcastManagement';
 import ChatInterface from './pages/ChatInterface';
+import AudioSynthesis from './pages/AudioSynthesis';
 import Settings from './pages/Settings';
 import './App.css';
 
@@ -42,6 +44,11 @@ function App() {
       key: '/podcast',
       icon: <AudioOutlined />,
       label: '播客管理',
+    },
+    {
+      key: '/synthesize',
+      icon: <SoundOutlined />,
+      label: '音频合成',
     },
     {
       key: '/settings',
@@ -196,6 +203,7 @@ function App() {
               <Route path="/database" element={<DatabaseVisualization />} />
               <Route path="/podcast" element={<PodcastManagement />} />
               <Route path="/chat" element={<ChatInterface />} />
+              <Route path="/synthesize" element={<AudioSynthesis />} />
               <Route path="/settings" element={<Settings />} />
             </Routes>
           </Content>
