@@ -34,19 +34,14 @@ get_hot_topic_declaration = {
 # 定义生成播客的函数信息
 generate_podcast_declaration = {
     "name": "generate_podcast",
-    "description": "根据用户需求生成对应类型的播客",
+    "description": "用于生成播客文本",
     "parameters": {
         "type": "object",
         "properties": {
-            "type": {
-                "type": "string",
-                "enum": ["news", "jokes", "bedtime", "science"],
-                "description": "播客类型，可选值：news（新闻）、jokes（笑话）、bedtime（睡前故事）、science（科普）",
-            },
             "topic": {"type": "string", "description": "播客主题"},
-            "language": {"type": "string", "enum": ["english", "chinese"], "description": "播客语言"}
+            "language": {"type": "string", "enum": ["english", "chinese"], "description": "播客语言", "default":"chinese"}
         },
-        "required": ["type", "language"]
+        "required": ["language"]
     }
 }
 
@@ -208,7 +203,7 @@ def process_user_input(user_input):
 
             topic = func_args.get("topic")
             language = func_args.get("language", "chinese")
-            chosen_type = func_args.get("type")
+            chosen_type = func_args.get("type") or "science"
 
             try:
                 if chosen_type == "news":

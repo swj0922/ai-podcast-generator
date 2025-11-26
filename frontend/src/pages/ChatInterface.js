@@ -18,7 +18,8 @@ import {
   Layout,
   Tooltip,
   Empty,
-  Modal
+  Modal,
+  Select
 } from 'antd';
 import { 
   SendOutlined, 
@@ -60,6 +61,7 @@ const ChatInterface = () => {
   const [confirmationData, setConfirmationData] = useState(null);
   const [confirmationLoading, setConfirmationLoading] = useState(false);
   const aiMsgKeyRef = useRef(null);
+  const [selectedType, setSelectedType] = useState('science');
 
   const appendAiStatus = (text) => {
     setMessages(prev => prev.map(m => m.key === aiMsgKeyRef.current ? { ...m, content: (m.content || '') + '\n[' + text + ']' } : m));
@@ -181,7 +183,7 @@ const ChatInterface = () => {
       aiMsgKeyRef.current = aiKey;
       setMessages(prev => [...prev, { key: aiKey, type: 'ai', content: '', timestamp: new Date().toLocaleTimeString() }]);
       
-      let url = apiUrl(`/api/chat/stream?message=${encodeURIComponent(currentInput)}`);
+      let url = apiUrl(`/api/chat/stream?message=${encodeURIComponent(currentInput)}&type=${encodeURIComponent(selectedType)}`);
       // 如果存在当前聊天ID (currentChatId)，将其作为参数添加到URL
       // 这样后端可以将消息关联到特定的聊天会话
       if (currentChatId) {
@@ -636,6 +638,21 @@ const ChatInterface = () => {
             boxShadow: '0 2px 6px rgba(0,0,0,0.02)',
             transition: 'all 0.3s'
           }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '8px 8px 0 0' }}>
+              <Text type="secondary" style={{ fontSize: 12 }}>播客类型</Text>
+              <Select
+                size="small"
+                value={selectedType}
+                onChange={setSelectedType}
+                options={[
+                  { value: 'news', label: '新闻' },
+                  { value: 'jokes', label: '笑话' },
+                  { value: 'bedtime', label: '睡前故事' },
+                  { value: 'science', label: '科普' }
+                ]}
+                style={{ width: 140 }}
+              />
+            </div>
             <TextArea
               value={inputValue}  // 将文本区域的值绑定到 inputValue 状态变量
               onChange={e => setInputValue(e.target.value)}  // 当用户输入内容时，更新 inputValue 状态

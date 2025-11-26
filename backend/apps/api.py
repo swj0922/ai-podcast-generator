@@ -215,15 +215,19 @@ async def chat_stream(message: str, type: str = "general", session_id: Optional[
             tool_args_buf = ""
             sent_start_status = False
             chosen_type = type
-            similarity_result = {"has_similar": False}  
+            similarity_result = {"has_similar": False}
+            allowed_types = {"news", "jokes", "bedtime", "science"}
+            if chosen_type not in allowed_types and chosen_type != "general":
+                chosen_type = "general"
             try:
-                m = message.lower()
-                if ("笑话" in message) or ("joke" in m):
-                    chosen_type = "jokes"
-                elif ("睡前" in message) or ("bedtime" in m):
-                    chosen_type = "bedtime"
-                elif ("科普" in message) or ("science" in m):
-                    chosen_type = "science"
+                if chosen_type == "general":
+                    m = message.lower()
+                    if ("笑话" in message) or ("joke" in m):
+                        chosen_type = "jokes"
+                    elif ("睡前" in message) or ("bedtime" in m):
+                        chosen_type = "bedtime"
+                    elif ("科普" in message) or ("science" in m):
+                        chosen_type = "science"
             except Exception:
                 pass
             
@@ -360,8 +364,7 @@ async def chat_stream(message: str, type: str = "general", session_id: Optional[
                             # 为 generate_podcast 设置默认参数
                             if "topic" not in func_args:
                                 func_args["topic"] = message
-                            if "type" not in func_args and chosen_type:
-                                func_args["type"] = chosen_type if chosen_type in ["news","jokes","bedtime","science"] else "science"
+                            func_args["type"] = chosen_type if chosen_type in ["news","jokes","bedtime","science"] else "science"
                             if "language" not in func_args:
                                 func_args["language"] = "chinese"
                             
@@ -941,8 +944,7 @@ async def process_podcast_generation(podcast_id: str, topic: str, podcast_type: 
             ai_settings = settings_manager.get_ai_settings()
             current_model_name = ai_settings.get("model") or MODEL_NAME
             agent, voice_name, _ = get_agent_and_voice(podcast_type, current_model_name)
-            if podcast_type == "bedtime":
-                script_path = agent.run(topic, language)
+            script_path = agent.run(topic, language)
             
             # 更新进度
             podcasts_db[podcast_id]["progress"] = 60
