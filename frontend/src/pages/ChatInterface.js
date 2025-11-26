@@ -62,9 +62,23 @@ const ChatInterface = () => {
   const [confirmationLoading, setConfirmationLoading] = useState(false);
   const aiMsgKeyRef = useRef(null);
   const [selectedType, setSelectedType] = useState('science');
+  const [statusText, setStatusText] = useState(null);
+  const [statusType, setStatusType] = useState('idle');
+
+  useEffect(() => {
+    const style = document.createElement('style');
+    style.innerHTML = `@keyframes statusBlink { 0% { opacity: 1; } 50% { opacity: 0.2; } 100% { opacity: 1; } }`;
+    document.head.appendChild(style);
+    return () => { try { document.head.removeChild(style); } catch (_) {} };
+  }, []);
 
   const appendAiStatus = (text) => {
-    setMessages(prev => prev.map(m => m.key === aiMsgKeyRef.current ? { ...m, content: (m.content || '') + '\n[' + text + ']' } : m));
+    setStatusText(text);
+    const t = (text || '').toLowerCase();
+    if (t.includes('失败') || t.includes('错误')) setStatusType('error');
+    else if (t.includes('完成') || t.includes('完毕')) setStatusType('success');
+    else if (t.includes('等待') || t.includes('确认') || t.includes('相似')) setStatusType('warning');
+    else setStatusType('processing');
     setTimeout(scrollToBottom, 0);
   };
 
@@ -182,6 +196,8 @@ const ChatInterface = () => {
       const aiKey = Date.now() + 1;
       aiMsgKeyRef.current = aiKey;
       setMessages(prev => [...prev, { key: aiKey, type: 'ai', content: '', timestamp: new Date().toLocaleTimeString() }]);
+      setStatusText('正在处理您的请求...');
+      setStatusType('processing');
       
       let url = apiUrl(`/api/chat/stream?message=${encodeURIComponent(currentInput)}&type=${encodeURIComponent(selectedType)}`);
       // 如果存在当前聊天ID (currentChatId)，将其作为参数添加到URL
@@ -203,6 +219,7 @@ const ChatInterface = () => {
             if (!receivedFirstToken) {
               receivedFirstToken = true;
               setLoading(false);
+              if (!statusText) { setStatusText('正在生成播客脚本...'); setStatusType('processing'); }
             }
             accumulatedContent += data.text;
             /*  prev 参数代表当前最新的消息列表状态
@@ -214,26 +231,30 @@ const ChatInterface = () => {
             setTimeout(scrollToBottom, 0);  // 将聊天区域滚动到最新消息位置
           } else if (data.type === 'status') {
             if (!receivedFirstToken && data.text === '连接已建立，正在处理您的请求...') return;
-            accumulatedContent += '\n[' + data.text + ']';
-            setMessages(prev => prev.map(m => m.key === aiKey ? { ...m, content: accumulatedContent } : m));
+            setStatusText(data.text);
+            setStatusType('processing');
             setTimeout(scrollToBottom, 0);
           } else if (data.type === 'similarity_warning') {
             setSimilarityInfo(data);
-            accumulatedContent += '\n[检测到相似内容]';
-            setMessages(prev => prev.map(m => m.key === aiKey ? { ...m, content: accumulatedContent } : m));
+            setStatusText('检测到相似内容');
+            setStatusType('warning');
             setLoading(false);
           } else if (data.type === 'awaiting_confirmation') {
             setConfirmationData(data);
-            setConfirmationVisible(true);  // 显示确认对话框
-            accumulatedContent += '\n[等待用户确认]';  
-            setMessages(prev => prev.map(m => m.key === aiKey ? { ...m, content: accumulatedContent } : m));
+            setConfirmationVisible(true);
+            setStatusText('等待用户确认');
+            setStatusType('warning');
             setLoading(false);
           } else if (data.type === 'result') {
             if (data.needs_confirmation) {
               setLoading(false);
+              setStatusText('等待用户确认');
+              setStatusType('warning');
             } else {
               setMessages(prev => prev.map(m => m.key === aiKey ? { ...m, audioInfo: { audio: data.audio, script: data.script } } : m));
               setLoading(false);
+              setStatusText('生成完成');
+              setStatusType('success');
             }
           } else if (data.type === 'chat_id') {
             if (data.chat_id) setCurrentChatId(data.chat_id);
@@ -241,6 +262,7 @@ const ChatInterface = () => {
             setLoading(false);
             es.close();
             streamRef.current = null;
+            setTimeout(() => { setStatusText(null); setStatusType('idle'); }, 1200);
             setTimeout(() => {
               if (!fetchChatHistoryRef.current) fetchChatHistory();
             }, 500);
@@ -249,6 +271,8 @@ const ChatInterface = () => {
             message.error('发送消息失败: ' + (data.error || '未知错误'));
             es.close();
             streamRef.current = null;
+            setStatusText('处理失败');
+            setStatusType('error');
           }
         } catch (err) {
           console.error('解析SSE数据失败:', err);
@@ -538,7 +562,20 @@ const ChatInterface = () => {
                     }}>
                       {item.type === 'user' ? 'You' : 'AI Assistant'} <span style={{ margin: '0 4px' }}>•</span> {item.timestamp}
                     </div>
-                    
+                    {item.type === 'ai' && item.key === aiMsgKeyRef.current && statusText && (
+                      (() => {
+                        const bg = statusType === 'processing' ? '#e6f4ff' : statusType === 'warning' ? '#fffbe6' : statusType === 'success' ? '#f6ffed' : statusType === 'error' ? '#fff1f0' : '#f5f5f5';
+                        const bd = statusType === 'processing' ? '#91caff' : statusType === 'warning' ? '#ffe58f' : statusType === 'success' ? '#b7eb8f' : statusType === 'error' ? '#ffa39e' : '#d9d9d9';
+                        const dot = statusType === 'processing' ? '#1890ff' : statusType === 'warning' ? '#faad14' : statusType === 'success' ? '#52c41a' : statusType === 'error' ? '#ff4d4f' : '#8c8c8c';
+                        const tx = statusType === 'processing' ? '#0958d9' : statusType === 'warning' ? '#ad6800' : statusType === 'success' ? '#135200' : statusType === 'error' ? '#a8071a' : '#595959';
+                        return (
+                          <div style={{ display: 'flex', alignItems: 'center', padding: '6px 10px', borderRadius: 6, border: `1px solid ${bd}`, background: bg, marginBottom: 8 }}>
+                            <span style={{ width: 8, height: 8, borderRadius: 8, background: dot, marginRight: 8, animation: 'statusBlink 1s linear infinite' }} />
+                            <span style={{ fontSize: 12, color: tx }}>{statusText}</span>
+                          </div>
+                        );
+                      })()
+                    )}
                     {/* 气泡 */}
                     <div style={{ 
                       padding: '12px 16px', 
