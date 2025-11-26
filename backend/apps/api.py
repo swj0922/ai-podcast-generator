@@ -377,13 +377,13 @@ async def chat_stream(message: str, type: str = "general", session_id: Optional[
                                 pipeline = PodcastPipeline()
                                 result = pipeline.broadcast_pipeline(
                                     specific_topic=func_args.get("topic"),
-                                    language=func_args.get("language", "chinese")
+                                    language=func_args.get("language", "chinese"),
+                                    include_audio=False
                                 )
-                                audio = result.get("final_audio")
+                                audio = None
                                 script = result.get("broadcast_file")
                             else:
                                 from backend.agents.base import get_agent_and_voice
-                                from backend.tts.voice import script_to_final_audio
                                 chosen = func_args.get("type")
                                 topic = func_args.get("topic")
                                 language = func_args.get("language","chinese")
@@ -406,9 +406,7 @@ async def chat_stream(message: str, type: str = "general", session_id: Optional[
                                         yield f"data: {event_data}\n\n"
                                 print(f"{chosen}内容生成完成，长度: {len(script_text)}")
                                 
-                                # 初始化音频生成标志（在检测相似度之前）
-                                # 直接启用音频生成
-                                audio_generation_enabled = True
+                                # 不再自动进行语音合成
                                 
                                 # 检测相似度
                                 event_data = json.dumps({"type": "status", "text": "正在检测内容相似度..."})
@@ -508,32 +506,9 @@ async def chat_stream(message: str, type: str = "general", session_id: Optional[
                                     audio = None
                                     script = script_abs_path
                                 
-                                # 只有在没有相似内容时才直接生成音频
-                                if audio_generation_enabled and not similarity_result["has_similar"]:
-                                    event_data = json.dumps({"type": "status", "text": "正在合成语音..."})
-                                    print(f"发送status事件: {event_data}")
-                                    yield f"data: {event_data}\n\n"
-                                    try:
-                                        final_audio, abs_script = await asyncio.wait_for(
-                                            asyncio.to_thread(script_to_final_audio, script_abs_path, voice_name=voice_name),
-                                            timeout=TTS_TIMEOUT_SECONDS
-                                        )
-                                        audio = final_audio
-                                        script = abs_script
-                                    except asyncio.TimeoutError:
-                                        warning_msg = "语音合成超时，已提供文本脚本"
-                                        print(f"⚠️ [CHAT_STREAM] {warning_msg}")
-                                        event_data = json.dumps({"type": "status", "text": warning_msg})
-                                        yield f"data: {event_data}\n\n"
-                                    except Exception as audio_err:
-                                        warning_msg = f"语音合成失败，将仅返回脚本文本: {audio_err}"
-                                        print(f"❌ [CHAT_STREAM] {warning_msg}")
-                                        event_data = json.dumps({"type": "status", "text": "语音合成失败，已提供脚本"})
-                                        yield f"data: {event_data}\n\n"
-                                    
-                                # 只有在没有相似内容时才发送最终result事件
+                                # 只有在没有相似内容时才发送最终result事件（仅返回脚本）
                                 if not similarity_result["has_similar"]:
-                                    event_data = json.dumps({"type": "result", "audio": audio, "script": script})
+                                    event_data = json.dumps({"type": "result", "audio": None, "script": script})
                                     print(f"发送result事件: {event_data}")
                                     yield f"data: {event_data}\n\n"
                     except Exception as e:
@@ -554,9 +529,89 @@ async def chat_stream(message: str, type: str = "general", session_id: Optional[
                                 tool_result_text = f"已生成播客脚本，但检测到{similarity_result['similar_count']}个相似内容，正在等待您的确认..."
                         else:
                             if not tool_result_text:
-                                tool_result_text = f"已成功生成播客：{func_args.get('topic', '')}"
-                                if audio and script:
-                                    tool_result_text += f"，音频文件：{os.path.basename(audio)}"
+                                tool_result_text = f"已成功生成播客脚本：{func_args.get('topic', '')}"
+                    # 处理合成音频工具
+                    elif func == "synthesize_audio":
+                        try:
+                            from backend.tts.voice import text_to_speech, merge_audio_files
+                            from backend.audio.pcmtomp3 import pcm_to_wav
+                            podcast_type = func_args.get("type")
+                            voice_name_arg = func_args.get("voice_name")
+                            script_text = func_args.get("script_text")
+                            event_data = json.dumps({"type": "status", "text": "正在合成语音..."})
+                            print(f"发送status事件: {event_data}")
+                            yield f"data: {event_data}\n\n"
+                            tts_cfg = settings_manager.get_tts_config()
+                            if voice_name_arg:
+                                voice_name = voice_name_arg
+                            else:
+                                if podcast_type == "science":
+                                    voice_name = tts_cfg.get("male_voice", "Ethan")
+                                else:
+                                    voice_name = tts_cfg.get("default_voice", "Cherry")
+                            if not script_text:
+                                raise ValueError("未找到可合成的播客文本")
+                            out_dir = os.path.join("data", "output", "audio")
+                            os.makedirs(out_dir, exist_ok=True)
+                            ts = time.strftime("%Y%m%d_%H%M%S")
+                            pcm_file = os.path.join(out_dir, f"{ts}_merged_broadcast.pcm")
+                            text_clean = script_text.strip()
+                            if len(text_clean) > 500:
+                                import re
+                                sentences = re.split(r"(?<=[。！？!?])\s+|\n+", text_clean)
+                                chunks = []
+                                buf = ""
+                                for s in sentences:
+                                    s = s.strip()
+                                    if not s:
+                                        continue
+                                    if len(s) > 500:
+                                        i = 0
+                                        while i < len(s):
+                                            chunks.append(s[i:i+500])
+                                            i += 500
+                                        continue
+                                    if not buf:
+                                        buf = s
+                                    elif len(buf) + 1 + len(s) <= 500:
+                                        buf = buf + " " + s
+                                    else:
+                                        chunks.append(buf)
+                                        buf = s
+                                if buf:
+                                    chunks.append(buf)
+                                audio_parts = []
+                                for i, chunk in enumerate(chunks, 1):
+                                    part_pcm = os.path.join(out_dir, f"{ts}_part_{i:03d}.pcm")
+                                    await asyncio.to_thread(text_to_speech, chunk, voice_name, part_pcm)
+                                    audio_parts.append(part_pcm)
+                                await asyncio.to_thread(merge_audio_files, audio_parts, pcm_file)
+                            else:
+                                await asyncio.to_thread(text_to_speech, text_clean, voice_name, pcm_file)
+                            wav_file = pcm_file.replace(".pcm", ".wav")
+                            try:
+                                await asyncio.to_thread(pcm_to_wav, pcm_file, wav_file, 24000, 16, 1)
+                                final_audio = wav_file
+                            except Exception:
+                                final_audio = pcm_file
+                            tool_audio = final_audio
+                            tool_script = None
+                            tool_result_text = f"已合成音频：{os.path.basename(final_audio)}"
+                            event_data = json.dumps({"type": "result", "audio": tool_audio, "script": tool_script})
+                            print(f"发送result事件: {event_data}")
+                            yield f"data: {event_data}\n\n"
+                        except asyncio.TimeoutError:
+                            warning_msg = "语音合成超时"
+                            print(f"⚠️ [CHAT_STREAM] {warning_msg}")
+                            event_data = json.dumps({"type": "status", "text": warning_msg})
+                            yield f"data: {event_data}\n\n"
+                            tool_result_text = warning_msg
+                        except Exception as audio_err:
+                            warning_msg = f"语音合成失败: {audio_err}"
+                            print(f"❌ [CHAT_STREAM] {warning_msg}")
+                            event_data = json.dumps({"type": "status", "text": warning_msg})
+                            yield f"data: {event_data}\n\n"
+                            tool_result_text = warning_msg
                     
                     # 对于 get_hot_topic 和 upload_voice，tool_result_text 已经在上面设置了
                     # 将工具结果添加到chat_memory，以便模型继续生成
@@ -904,38 +959,23 @@ async def process_podcast_generation(podcast_id: str, topic: str, podcast_type: 
         
         # 根据类型生成播客
         if podcast_type == "news":
-            # 使用新闻流水线
+            # 使用新闻流水线（仅生成脚本）
             pipeline = PodcastPipeline()
             result = pipeline.broadcast_pipeline(
                 specific_topic=topic,
-                language=language
+                language=language,
+                include_audio=False
             )
             
-            # 更新播客记录
+            # 更新播客记录（不自动生成音频）
             podcasts_db[podcast_id].update({
                 "status": "已完成",
-                "audio_file": result.get("final_audio"),
+                "audio_file": None,
                 "script_file": result.get("broadcast_file"),
                 "progress": 100
             })
-            
-            # 添加音频文件记录
-            if result.get("final_audio"):
-                audio_id = str(uuid.uuid4())
-                file_size = os.path.getsize(result.get("final_audio")) if os.path.exists(result.get("final_audio")) else 0
-                audio_files_db[audio_id] = {
-                    "id": audio_id,
-                    "filename": os.path.basename(result.get("final_audio")),
-                    "size": f"{file_size / (1024*1024):.2f} MB",
-                    "duration": "未知",
-                    "created_at": datetime.now().isoformat(),
-                    "podcast_id": podcast_id,
-                    "podcast_title": podcasts_db[podcast_id]["title"],
-                    "file_path": result.get("final_audio")
-                }
         else:
             from backend.agents.base import get_agent_and_voice
-            from backend.tts.voice import script_to_final_audio
             
             # 更新进度
             podcasts_db[podcast_id]["progress"] = 30
@@ -949,29 +989,13 @@ async def process_podcast_generation(podcast_id: str, topic: str, podcast_type: 
             # 更新进度
             podcasts_db[podcast_id]["progress"] = 60
             
-            final_audio, script_path = script_to_final_audio(script_path, voice_name=voice_name)
-            
-            # 更新播客记录
+            # 更新播客记录（不自动生成音频）
             podcasts_db[podcast_id].update({
                 "status": "已完成",
-                "audio_file": final_audio,
+                "audio_file": None,
                 "script_file": script_path,
                 "progress": 100
             })
-            
-            # 添加音频文件记录
-            audio_id = str(uuid.uuid4())
-            file_size = os.path.getsize(final_audio) if os.path.exists(final_audio) else 0
-            audio_files_db[audio_id] = {
-                "id": audio_id,
-                "filename": os.path.basename(final_audio),
-                "size": f"{file_size / (1024*1024):.2f} MB",
-                "duration": "未知",
-                "created_at": datetime.now().isoformat(),
-                "podcast_id": podcast_id,
-                "podcast_title": podcasts_db[podcast_id]["title"],
-                "file_path": final_audio
-            }
                 
     except Exception as e:
         # 更新错误状态
@@ -1556,6 +1580,83 @@ class ConfirmGenerationRequest(BaseModel):
     similar_scripts: List[Dict] = Field(default=[], description="相似脚本列表")
     
 
+class SynthesizeAudioRequest(BaseModel):
+    script_path: Optional[str] = Field(default=None, description="脚本文件路径")
+    text: Optional[str] = Field(default=None, description="直接提供的脚本文本")
+    type: Optional[str] = Field(default=None, description="播客类型（用于选择默认发音人）")
+    voice_name: Optional[str] = Field(default=None, description="指定的发音人名称（可选）")
+
+@app.post("/api/audio/synthesize")
+async def synthesize_audio(request: SynthesizeAudioRequest):
+    try:
+        from backend.core.settings_manager import settings_manager
+        tts_cfg = settings_manager.get_tts_config()
+        if request.voice_name:
+            voice_name = request.voice_name
+        else:
+            if request.type == "science":
+                voice_name = tts_cfg.get("male_voice", "Ethan")
+            else:
+                voice_name = tts_cfg.get("default_voice", "Cherry")
+        if request.text and request.text.strip():
+            from backend.tts.voice import text_to_speech, merge_audio_files
+            from backend.audio.pcmtomp3 import pcm_to_wav
+            out_dir = os.path.join("data", "output", "audio")
+            os.makedirs(out_dir, exist_ok=True)
+            ts = time.strftime("%Y%m%d_%H%M%S")
+            pcm_file = os.path.join(out_dir, f"{ts}_merged_broadcast.pcm")
+            text_clean = request.text.strip()
+            if len(text_clean) > 500:
+                import re
+                sentences = re.split(r"(?<=[。！？!?])\s+|\n+", text_clean)
+                chunks = []
+                buf = ""
+                for s in sentences:
+                    s = s.strip()
+                    if not s:
+                        continue
+                    if len(s) > 500:
+                        i = 0
+                        while i < len(s):
+                            chunks.append(s[i:i+500])
+                            i += 500
+                        continue
+                    if not buf:
+                        buf = s
+                    elif len(buf) + 1 + len(s) <= 500:
+                        buf = buf + " " + s
+                    else:
+                        chunks.append(buf)
+                        buf = s
+                if buf:
+                    chunks.append(buf)
+                audio_parts = []
+                for i, chunk in enumerate(chunks, 1):
+                    part_pcm = os.path.join(out_dir, f"{ts}_part_{i:03d}.pcm")
+                    await asyncio.to_thread(text_to_speech, chunk, voice_name, part_pcm)
+                    audio_parts.append(part_pcm)
+                await asyncio.to_thread(merge_audio_files, audio_parts, pcm_file)
+            else:
+                await asyncio.to_thread(text_to_speech, text_clean, voice_name, pcm_file)
+            wav_file = pcm_file.replace(".pcm", ".wav")
+            try:
+                await asyncio.to_thread(pcm_to_wav, pcm_file, wav_file, 24000, 16, 1)
+                final_audio = wav_file
+            except Exception:
+                final_audio = pcm_file
+            return {"success": True, "audio_path": final_audio, "script_path": None, "voice_name": voice_name}
+        if request.script_path:
+            if not os.path.exists(request.script_path):
+                raise HTTPException(status_code=404, detail="脚本文件不存在")
+            from backend.tts.voice import script_to_final_audio
+            audio_file, abs_script = script_to_final_audio(request.script_path, voice_name=voice_name)
+            return {"success": True, "audio_path": audio_file, "script_path": abs_script, "voice_name": voice_name}
+        raise HTTPException(status_code=400, detail="缺少文本或脚本路径")
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"合成音频失败: {str(e)}")
+
 @app.post("/api/podcasts/confirm-generation")
 async def confirm_generation(request: ConfirmGenerationRequest):
     """
@@ -1598,26 +1699,12 @@ async def confirm_generation(request: ConfirmGenerationRequest):
                 script_path=final_script_path
             )
             
-            # 生成音频
-            audio_file = None
-            try:
-                from backend.tts.voice import script_to_final_audio
-                from backend.core.settings_manager import settings_manager
-                tts_cfg = settings_manager.get_tts_config()
-                if request.podcast_type == "science":
-                    voice_name = tts_cfg.get("male_voice", "Ethan")
-                else:
-                    voice_name = tts_cfg.get("default_voice", "Cherry")
-                audio_file, _ = script_to_final_audio(final_script_path, voice_name=voice_name)
-            except Exception as e:
-                print(f"生成音频失败: {e}")
-            
             return {
                 "success": True,
                 "regenerated": False,
                 "script_path": final_script_path,
-                "audio_path": audio_file,
-                "message": "已使用原始脚本并生成音频"
+                "audio_path": None,
+                "message": "已使用原始脚本。需要时可调用合成音频工具"
             }
         else:
             # 用户选择重新生成
@@ -1626,7 +1713,6 @@ async def confirm_generation(request: ConfirmGenerationRequest):
             # 创建反重复提示词
             from backend.agents.similarity_checker import create_anti_repetition_prompt
             from backend.agents.base import get_agent_and_voice
-            from backend.tts.voice import script_to_final_audio
             
             # 从设置管理器获取最新的模型名称
             ai_settings = settings_manager.get_ai_settings()
@@ -1686,13 +1772,6 @@ async def confirm_generation(request: ConfirmGenerationRequest):
                 script_path=new_script_path
             )
             
-            # 生成音频
-            audio_file = None
-            try:
-                audio_file, _ = script_to_final_audio(new_script_path, voice_name=voice_name)
-            except Exception as e:
-                print(f"生成音频失败: {e}")
-            
             # 删除旧的待确认脚本
             if os.path.exists(request.script_path):
                 try:
@@ -1704,8 +1783,8 @@ async def confirm_generation(request: ConfirmGenerationRequest):
                 "success": True,
                 "regenerated": True,
                 "script_path": new_script_path,
-                "audio_path": audio_file,
-                "message": "已重新生成脚本并生成音频"
+                "audio_path": None,
+                "message": "已重新生成脚本。需要时可调用合成音频工具"
             }
     except HTTPException:
         raise

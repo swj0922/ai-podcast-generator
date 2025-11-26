@@ -185,8 +185,11 @@ class PodcastPipeline:
             print(f"音频转换失败: {e}")
             return ""
     
-    def broadcast_pipeline(self, specific_topic: str = None, language: str = 'english') -> Dict[str, str]:
-        """运行完整的播客制作流水线"""
+    def broadcast_pipeline(self, specific_topic: str = None, language: str = 'english', include_audio: bool = True) -> Dict[str, str]:
+        """运行播客制作流水线
+
+        当 include_audio=False 时，仅执行到生成播客脚本，不进行语音合成与音频转换。
+        """
         print("\n" + "="*60)
         print("🎙️  播客制作完整流水线启动  🎙️")
         print("="*60)
@@ -228,6 +231,18 @@ class PodcastPipeline:
             
             results['broadcast_file'] = broadcast_file
             
+            # 如果不需要音频，直接返回脚本结果
+            if not include_audio:
+                duration = time.time() - start_time
+                print("\n" + "="*60)
+                print("🎉 播客脚本生成完成！")
+                print("="*60)
+                print(f"📁 输出目录：{self.output_dir}")
+                print(f"📝 脚本文件：{results['broadcast_file']}")
+                print(f"⏱️  总耗时：{duration:.2f} 秒")
+                print("="*60)
+                return results
+
             # 步骤4：生成语音
             audio_file = self.step4_generate_voice(broadcast_file)
             if not audio_file:

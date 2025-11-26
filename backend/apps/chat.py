@@ -45,6 +45,18 @@ generate_podcast_declaration = {
     }
 }
 
+synthesize_audio_declaration = {
+    "name": "synthesize_audio",
+    "description": "将播客脚本合成为音频",
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "script_text": {"type": "string", "description": "要合成为音频的播客脚本内容"}
+        },
+        "required": ["script_text"]
+    }
+}
+
 upload_voice_declaration = {
     "name": "upload_voice",
     "description": "将生成好的播客上传到播客平台",
@@ -70,7 +82,7 @@ MODEL_NAME = os.getenv("MODEL_NAME", "gemini-2.5-flash")  # 若没有设置模�
 model = model_manager.get_model(MODEL_NAME)
 
 # 定义工具列表
-tools = [get_hot_topic_declaration, upload_voice_declaration, generate_podcast_declaration]
+tools = [get_hot_topic_declaration, upload_voice_declaration, generate_podcast_declaration, synthesize_audio_declaration]
 
 # 定义对话历史类，用于维护记忆功能
 class ChatMemory:
@@ -210,26 +222,79 @@ def process_user_input(user_input):
                     pipeline = PodcastPipeline()
                     result = pipeline.broadcast_pipeline(
                         specific_topic=topic,
-                        language=language
+                        language=language,
+                        include_audio=False
                     )
-                    chat_memory.add_message("assistant", f"已生成新闻播客：{result}")
-                    return f"已生成新闻播客：{result}"
+                    try:
+                        script_file = result.get("broadcast_file")
+                        if script_file and os.path.exists(script_file):
+                            with open(script_file, "r", encoding="utf-8") as f:
+                                chat_memory.add_message("assistant", f.read())
+                    except Exception:
+                        pass
+                    return result
 
                 else:
                     from backend.agents.base import get_agent_and_voice
-                    from backend.tts.voice import script_to_final_audio
 
                     agent, voice_name, _ = get_agent_and_voice(chosen_type, MODEL_NAME)
                     script_path = agent.run(topic, language)
-                    final_audio, script_path = script_to_final_audio(script_path, voice_name=voice_name)
-
-                    result = {"type": chosen_type, "script": script_path, "audio": final_audio}
-                    chat_memory.add_message("assistant", f"已生成播客：{result}")
+                    result = {"type": chosen_type, "script": script_path}
+                    try:
+                        if os.path.exists(script_path):
+                            with open(script_path, "r", encoding="utf-8") as f:
+                                chat_memory.add_message("assistant", f.read())
+                    except Exception:
+                        pass
                     return result
 
             except Exception as e:
                 chat_memory.add_message("assistant", f"生成失败: {e}")
                 return f"生成失败: {e}"
+
+        elif func_name == "synthesize_audio":
+            func_start_time = time.time()
+            try:
+                from backend.tts.voice import text_to_speech
+                from backend.audio.pcmtomp3 import pcm_to_wav
+                from backend.core.settings_manager import settings_manager
+                podcast_type = func_args.get("type")
+                voice_name_arg = func_args.get("voice_name")
+                provided_text = func_args.get("script_text") or func_args.get("text")
+                tts_cfg = settings_manager.get_tts_config()
+                if voice_name_arg:
+                    voice_name = voice_name_arg
+                else:
+                    if podcast_type == "science":
+                        voice_name = tts_cfg.get("male_voice", "Ethan")
+                    else:
+                        voice_name = tts_cfg.get("default_voice", "Cherry")
+                history = chat_memory.get_conversation_history()
+                script_text = provided_text
+                if not script_text:
+                    for msg in reversed(history):
+                        if msg.get("role") == "assistant" and msg.get("text") and len(msg.get("text")) > 100:
+                            script_text = msg.get("text")
+                            break
+                if not script_text:
+                    raise ValueError("未找到可合成的播客文本")
+                out_dir = os.path.join("data", "output", "audio")
+                os.makedirs(out_dir, exist_ok=True)
+                ts = time.strftime("%Y%m%d_%H%M%S")
+                pcm_file = os.path.join(out_dir, f"{ts}_merged_broadcast.pcm")
+                text_to_speech(script_text, voice_name, pcm_file)
+                wav_file = pcm_file.replace(".pcm", ".wav")
+                try:
+                    pcm_to_wav(pcm_file, wav_file, sample_rate=24000, bit_depth=16, channels=1)
+                    final_audio = wav_file
+                except Exception:
+                    final_audio = pcm_file
+                result = {"audio": final_audio}
+                chat_memory.add_message("assistant", f"已合成音频：{result}")
+                return result
+            except Exception as e:
+                chat_memory.add_message("assistant", f"合成失败: {e}")
+                return f"合成失败: {e}"
             
     # 如果没有函数调用，添加模型回复到对话历史
     if response_text:
