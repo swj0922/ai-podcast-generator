@@ -109,8 +109,8 @@ class BroadcastGenerator:
             print(f"读取文件失败: {e}")
             return ""
     
-    def generate_broadcast(self, news_content: str) -> str:
-        """使用大模型生成播客对话"""
+    def stream_generate_broadcast(self, news_content: str):
+        """使用大模型流式生成播客对话"""
         # 根据语言参数选择不同的prompt
         if self.language == "english":
             prompt = broadcast_prompt_english.format(news_content=news_content)
@@ -118,18 +118,12 @@ class BroadcastGenerator:
             prompt = broadcast_prompt.format(news_content=news_content)
         
         try:
-            response = self.model.generate_content(prompt)
-            
-            # 提取生成的文本
-            if isinstance(response, dict) and "text" in response:
-                return response["text"].strip()
-            elif hasattr(response, 'text'):
-                return response.text.strip()
-            else:
-                return str(response).strip()
+            for token in self.model.stream_generate_content(prompt, temperature=0.7):
+                if token:
+                    yield token
         except Exception as e:
             print(f"播客生成失败: {e}")
-            return f"播客生成失败: {str(e)}"
+            yield f"播客生成失败: {str(e)}"
     
     def save_broadcast(self, broadcast_text: str, output_file: str = None) -> str:
         """保存生成的播客文本到文件"""
@@ -144,30 +138,6 @@ class BroadcastGenerator:
             print(f"保存播客文本失败: {e}")
             return ""
     
-    def process_article_to_broadcast(self, article_file: str, output_file: str = None) -> str:
-        """将新闻文章转换为播客文本"""
-        print(f"正在读取文章文件: {article_file}")
-        
-        # 读取文章内容
-        news_content = self.read_article_file(article_file)
-        if not news_content:
-            return ""
-        
-        print("正在生成播客对话...")
-        
-        # 生成播客对话
-        broadcast_text = self.generate_broadcast(news_content)
-        
-        if not broadcast_text or "生成失败" in broadcast_text:
-            print("播客生成失败")
-            return ""
-        
-        print("正在保存播客文本...")
-        
-        # 保存播客文本
-        output_path = self.save_broadcast(broadcast_text, output_file)
-        
-        return output_path
 
 def main():
     """主函数"""
@@ -186,8 +156,22 @@ def main():
     article_file = sorted(article_files)[-1]
     print(f"找到文章文件: {article_file}")
     
-    # 生成播客文本
-    output_file = generator.process_article_to_broadcast(article_file)
+    # 读取文章内容
+    news_content = generator.read_article_file(article_file)
+    if not news_content:
+        print("读取文章文件失败")
+        sys.exit(1)
+    
+    # 使用流式生成播客文本
+    print("正在生成播客对话...")
+    script_text = "".join(generator.stream_generate_broadcast(news_content))
+    
+    if not script_text or "生成失败" in script_text:
+        print("播客生成失败")
+        sys.exit(1)
+    
+    # 保存播客文本
+    output_file = generator.save_broadcast(script_text)
     
     if output_file:
         print(f"\n播客文本生成完成！")
@@ -197,11 +181,7 @@ def main():
         print("\n" + "="*50)
         print("生成的播客对话内容：")
         print("="*50)
-        try:
-            with open(output_file, 'r', encoding='utf-8') as f:
-                print(f.read())
-        except Exception as e:
-            print(f"读取输出文件失败: {e}")
+        print(script_text)
     else:
         print("播客生成失败")
 

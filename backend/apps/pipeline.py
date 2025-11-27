@@ -107,33 +107,25 @@ class PodcastPipeline:
             print(f"文章生成失败: {e}")
             return ""
     
-    def step3_generate_broadcast(self, article_file: str, language: str) -> str:
-        """步骤3：将新闻文章转换为播客脚本"""
-        print("\n" + "="*50)
-        print("步骤3：生成播客脚本")
-        print("="*50)
-        
+    def step3_generate_broadcast_streaming(self, article_file: str, language: str):
+        """步骤3：将新闻文章转换为播客脚本（流式生成）"""
         try:
             # 初始化播客生成器
             if not self.broadcast_generator:
                 self.broadcast_generator = BroadcastGenerator(language=language, model_name=self.model_name)
             
-            # 生成播客脚本
-            text_dir = os.path.join(self.output_dir, "text")
-            os.makedirs(text_dir, exist_ok=True)
-            broadcast_file = os.path.join(text_dir, "broadcast_script.txt")
-            output_path = self.broadcast_generator.process_article_to_broadcast(article_file, broadcast_file)
+            # 读取文章内容
+            news_content = self.broadcast_generator.read_article_file(article_file)
+            if not news_content:
+                return
             
-            if output_path:
-                print(f"播客脚本生成完成：{output_path}")
-                return output_path
-            else:
-                print("播客脚本生成失败")
-                return ""
+            # 流式生成播客脚本
+            for token in self.broadcast_generator.stream_generate_broadcast(news_content):
+                yield token
                 
         except Exception as e:
             print(f"播客脚本生成失败: {e}")
-            return ""
+            yield f"播客脚本生成失败: {str(e)}"
     
     def step4_generate_voice(self, broadcast_file: str) -> str:
         """步骤4：将播客脚本转换为语音"""
@@ -223,11 +215,27 @@ class PodcastPipeline:
             
             results['article_file'] = article_file
             
-            # 步骤3：生成播客脚本
-            broadcast_file = self.step3_generate_broadcast(article_file, language)
-            if not broadcast_file:
+            # 步骤3：生成播客脚本（使用流式生成）
+            if not self.broadcast_generator:
+                self.broadcast_generator = BroadcastGenerator(language=language, model_name=self.model_name)
+            
+            news_content = self.broadcast_generator.read_article_file(article_file)
+            if not news_content:
+                print("❌ 读取文章文件失败，流水线终止")
+                return results
+            
+            # 使用流式生成，然后收集结果
+            script_text = "".join(self.broadcast_generator.stream_generate_broadcast(news_content))
+            
+            if not script_text or "生成失败" in script_text:
                 print("❌ 播客脚本生成失败，流水线终止")
                 return results
+            
+            # 保存脚本
+            text_dir = os.path.join(self.output_dir, "text")
+            os.makedirs(text_dir, exist_ok=True)
+            broadcast_file = os.path.join(text_dir, "broadcast_script.txt")
+            self.broadcast_generator.save_broadcast(script_text, broadcast_file)
             
             results['broadcast_file'] = broadcast_file
             

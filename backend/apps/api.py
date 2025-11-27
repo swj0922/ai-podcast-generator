@@ -41,6 +41,8 @@ from backend.db.model_manager import model_manager
 from backend.db.chat_history_manager import ChatHistoryManager
 # 导入模型使用跟踪器
 from backend.db.model_usage_tracker import ModelUsageTracker
+# 导入脚本管理器
+from backend.db.script_manager import ScriptManager
 
 # 从.env文件加载环境变量
 from dotenv import load_dotenv
@@ -113,6 +115,8 @@ audio_files_db = {}
 chat_history_manager = ChatHistoryManager()
 # 初始化模型使用跟踪器
 usage_tracker = ModelUsageTracker()
+# 初始化脚本管理器
+script_manager = ScriptManager()
 
 # API路由
 @app.get("/")
@@ -355,13 +359,125 @@ async def chat_stream(message: str, type: str = "general", session_id: Optional[
                             if func_args.get("type") == "news":
                                 from backend.apps.pipeline import PodcastPipeline
                                 pipeline = PodcastPipeline()
-                                result = pipeline.broadcast_pipeline(
-                                    specific_topic=func_args.get("topic"),
-                                    language=func_args.get("language", "chinese"),
-                                    include_audio=False
+                                topic = func_args.get("topic")
+                                language = func_args.get("language", "chinese")
+                                
+                                # 步骤1：搜索新闻
+                                event_data = json.dumps({"type": "status", "text": "正在搜索新闻..."})
+                                yield f"data: {event_data}\n\n"
+                                search_file = pipeline.step1_search_news(topic)
+                                if not search_file:
+                                    event_data = json.dumps({"type": "error", "text": "新闻搜索失败"})
+                                    yield f"data: {event_data}\n\n"
+                                    return
+                                
+                                # 步骤2：生成文章
+                                event_data = json.dumps({"type": "status", "text": "正在生成新闻文章..."})
+                                yield f"data: {event_data}\n\n"
+                                article_file = pipeline.step2_generate_article(search_file)
+                                if not article_file:
+                                    event_data = json.dumps({"type": "error", "text": "文章生成失败"})
+                                    yield f"data: {event_data}\n\n"
+                                    return
+                                
+                                # 步骤3：流式生成播客脚本
+                                event_data = json.dumps({"type": "status", "text": "正在生成播客脚本..."})
+                                yield f"data: {event_data}\n\n"
+                                
+                                script_text = ""
+                                for token in pipeline.step3_generate_broadcast_streaming(article_file, language):
+                                    if token:
+                                        script_text += token
+                                        full += token
+                                        event_data = json.dumps({"type": "token", "text": token, "session_id": sid})
+                                        yield f"data: {event_data}\n\n"
+                                
+                                # 保存脚本到文件
+                                ts = time.strftime("%Y%m%d_%H%M%S")
+                                out_dir = os.path.join("data", "output", "text")
+                                os.makedirs(out_dir, exist_ok=True)
+                                script_path = os.path.join(out_dir, f"{ts}_news_broadcast_script.txt")
+                                with open(script_path, "w", encoding="utf-8") as f:
+                                    f.write(script_text.strip())
+                                script = os.path.abspath(script_path)
+                                
+                                # 检测相似度
+                                event_data = json.dumps({"type": "status", "text": "正在检测内容相似度..."})
+                                yield f"data: {event_data}\n\n"
+                                
+                                from backend.agents.similarity_checker import check_similarity
+                                similarity_result = check_similarity(
+                                    script_text=script_text.strip(),
+                                    podcast_type="news",
+                                    similarity_threshold=0.8
                                 )
-                                audio = None
-                                script = result.get("broadcast_file")
+                                
+                                # 如果存在相似内容，发送相似度警告事件
+                                if similarity_result["has_similar"]:
+                                    most_similar = similarity_result["most_similar"]
+                                    similar_count = similarity_result["similar_count"]
+                                    
+                                    similarity_data = {
+                                        "type": "similarity_warning",
+                                        "has_similar": True,
+                                        "similar_count": similar_count,
+                                        "most_similar": {
+                                            "topic": most_similar["metadata"].get("topic", "未知"),
+                                            "similarity": most_similar["similarity"],
+                                            "text_preview": most_similar["text"][:200] + "..." if len(most_similar["text"]) > 200 else most_similar["text"]
+                                        },
+                                        "similar_scripts": [
+                                            {
+                                                "topic": s["metadata"].get("topic", "未知"),
+                                                "similarity": s["similarity"],
+                                                "timestamp": s["metadata"].get("timestamp", "")
+                                            }
+                                            for s in similarity_result["similar_scripts"]
+                                        ]
+                                    }
+                                    event_data = json.dumps(similarity_data)
+                                    print(f"发送similarity_warning事件: 找到{similar_count}个相似内容")
+                                    yield f"data: {event_data}\n\n"
+                                    
+                                    # 暂时保存脚本（标记为待确认）
+                                    script_path = os.path.join(out_dir, f"{ts}_news_broadcast_script_pending.txt")
+                                    with open(script_path, "w", encoding="utf-8") as f:
+                                        f.write(script_text.strip())
+                                    script = os.path.abspath(script_path)
+                                    
+                                    # 发送等待确认事件
+                                    confirm_data = {
+                                        "type": "awaiting_confirmation",
+                                        "script_path": script,
+                                        "script_text": script_text.strip(),
+                                        "topic": topic,
+                                        "podcast_type": "news",
+                                        "language": language,
+                                        "similar_scripts": similarity_result["similar_scripts"]
+                                    }
+                                    event_data = json.dumps(confirm_data)
+                                    yield f"data: {event_data}\n\n"
+                                    
+                                    audio = None
+                                    event_data = json.dumps({"type": "result", "audio": None, "script": script, "needs_confirmation": True})
+                                    yield f"data: {event_data}\n\n"
+                                else:
+                                    # 没有相似内容，保存脚本到数据库
+                                    try:
+                                        script_manager.save_script(
+                                            script_type="news",
+                                            topic=topic or "新闻播客",
+                                            script_content=script_text.strip(),
+                                            script_path=script,
+                                            language=language
+                                        )
+                                        print(f"✅ news脚本已保存到数据库")
+                                    except Exception as e:
+                                        print(f"⚠️ 保存news脚本到数据库失败: {e}")
+                                    
+                                    audio = None
+                                    event_data = json.dumps({"type": "result", "audio": None, "script": script})
+                                    yield f"data: {event_data}\n\n"
                             else:
                                 from backend.agents.base import get_agent_and_voice
                                 chosen = func_args.get("type")
@@ -482,6 +598,19 @@ async def chat_stream(message: str, type: str = "general", session_id: Optional[
                                         topic=topic,
                                         script_path=script_abs_path
                                     )
+                                    
+                                    # 保存到MySQL数据库
+                                    try:
+                                        script_manager.save_script(
+                                            script_type=filename_prefix,
+                                            topic=topic,
+                                            script_content=script_text.strip(),
+                                            script_path=script_abs_path,
+                                            language=language
+                                        )
+                                        print(f"✅ 脚本已保存到数据库")
+                                    except Exception as e:
+                                        print(f"⚠️ 保存脚本到数据库失败: {e}")
                                     
                                     audio = None
                                     script = script_abs_path
@@ -912,7 +1041,7 @@ async def process_podcast_generation(podcast_id: str, topic: str, podcast_type: 
             ai_settings = settings_manager.get_ai_settings()
             current_model_name = ai_settings.get("model") or MODEL_NAME
             agent, voice_name, _ = get_agent_and_voice(podcast_type, current_model_name)
-            script_path = agent.run(topic, language)
+            script_path = agent.run_streaming(topic, language)
             
             # 更新进度
             podcasts_db[podcast_id]["progress"] = 60
@@ -1556,6 +1685,19 @@ async def confirm_generation(request: ConfirmGenerationRequest):
                 script_path=final_script_path
             )
             
+            # 保存到MySQL数据库
+            try:
+                script_manager.save_script(
+                    script_type=request.podcast_type,
+                    topic=request.topic,
+                    script_content=script_text,
+                    script_path=final_script_path,
+                    language=request.language
+                )
+                print(f"✅ 确认后的脚本已保存到数据库")
+            except Exception as e:
+                print(f"⚠️ 保存确认后的脚本到数据库失败: {e}")
+            
             return {
                 "success": True,
                 "regenerated": False,
@@ -1609,8 +1751,8 @@ async def confirm_generation(request: ConfirmGenerationRequest):
                 max_examples=3
             )
             
-            # 重新生成脚本
-            new_script_text = agent.model.generate_content(enhanced_prompt, temperature=0.9)  # 提高温度以增加创意
+            # 重新生成脚本（使用流式生成，然后收集结果）
+            new_script_text = "".join(agent.model.stream_generate_content(enhanced_prompt, temperature=0.9))
             
             # 保存新脚本
             ts = time.strftime("%Y%m%d_%H%M%S")
@@ -1628,6 +1770,19 @@ async def confirm_generation(request: ConfirmGenerationRequest):
                 topic=request.topic,
                 script_path=new_script_path
             )
+            
+            # 保存到MySQL数据库
+            try:
+                script_manager.save_script(
+                    script_type=request.podcast_type,
+                    topic=request.topic,
+                    script_content=new_script_text,
+                    script_path=new_script_path,
+                    language=request.language
+                )
+                print(f"✅ 重新生成的脚本已保存到数据库")
+            except Exception as e:
+                print(f"⚠️ 保存重新生成的脚本到数据库失败: {e}")
             
             # 删除旧的待确认脚本
             if os.path.exists(request.script_path):
@@ -1649,6 +1804,86 @@ async def confirm_generation(request: ConfirmGenerationRequest):
         import traceback
         traceback.print_exc()
         raise HTTPException(status_code=500, detail=f"处理确认请求失败: {str(e)}")
+
+# 脚本管理API
+@app.get("/api/scripts")
+async def get_scripts(script_type: Optional[str] = None, page: int = 1, page_size: int = 50):
+    """
+    获取脚本列表
+    
+    Args:
+        script_type: 脚本类型 (news, jokes, bedtime, science)，None表示获取所有类型
+        page: 页码，从1开始
+        page_size: 每页数量
+    
+    Returns:
+        脚本列表和分页信息
+    """
+    try:
+        result = script_manager.get_scripts_by_type(
+            script_type=script_type,
+            page=page,
+            page_size=page_size
+        )
+        return result
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"获取脚本列表失败: {str(e)}")
+
+@app.get("/api/scripts/{script_id}")
+async def get_script_detail(script_id: int):
+    """
+    获取脚本详情
+    
+    Args:
+        script_id: 脚本ID
+    
+    Returns:
+        脚本详情
+    """
+    try:
+        script = script_manager.get_script_detail(script_id)
+        if not script:
+            raise HTTPException(status_code=404, detail="脚本不存在")
+        return script
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"获取脚本详情失败: {str(e)}")
+
+@app.delete("/api/scripts/{script_id}")
+async def delete_script(script_id: int):
+    """
+    删除脚本
+    
+    Args:
+        script_id: 脚本ID
+    
+    Returns:
+        删除结果
+    """
+    try:
+        success = script_manager.delete_script(script_id, hard_delete=True)
+        if not success:
+            raise HTTPException(status_code=404, detail="脚本不存在或已被删除")
+        return {"success": True, "message": "脚本已删除"}
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"删除脚本失败: {str(e)}")
+
+@app.get("/api/scripts/statistics")
+async def get_script_statistics():
+    """
+    获取脚本统计信息（按类型分组）
+    
+    Returns:
+        各类型脚本数量
+    """
+    try:
+        stats = script_manager.get_script_statistics()
+        return stats
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"获取脚本统计信息失败: {str(e)}")
 
 # 启动服务器
 if __name__ == "__main__":

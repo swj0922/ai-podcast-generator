@@ -35,8 +35,8 @@ class NewsDeepSearch:
             print(f"搜索失败 '{query}': {e}")
             return []
     
-    def summarize_with_model(self, content: str, original_question: str) -> str:
-        """使用指定模型对内容进行总结"""
+    def stream_summarize_with_model(self, content: str, original_question: str):
+        """使用指定模型流式对内容进行总结"""
         summarize_prompt = f"""
         请总结以下内容，只保留与主题相关的信息：
         
@@ -52,18 +52,12 @@ class NewsDeepSearch:
         """
         
         try:
-            response = self.model.generate_content(summarize_prompt)
-            
-            # 提取生成的文本
-            if isinstance(response, dict) and "text" in response:
-                return response["text"].strip()
-            elif hasattr(response, 'text'):
-                return response.text.strip()
-            else:
-                return str(response).strip()
+            for token in self.model.stream_generate_content(summarize_prompt, temperature=0.7):
+                if token:
+                    yield token
         except Exception as e:
             print(f"总结失败: {e}")
-            return ""
+            yield ""
     
     def process_search_result(self, result: Dict, original_question: str) -> Dict:
         """处理单个搜索结果"""
@@ -75,7 +69,8 @@ class NewsDeepSearch:
                 'original_content': ''
             }
 
-        summary = self.summarize_with_model(content, original_question)
+        # 使用流式生成，然后收集结果
+        summary = "".join(self.stream_summarize_with_model(content, original_question))
         
         return {
             'title': result.get('title', ''),

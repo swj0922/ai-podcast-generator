@@ -27,8 +27,8 @@ class ArticleGenerator:
             return ""
     
     
-    def generate_article(self, content: str) -> str:
-        """使用模型生成文章"""
+    def stream_generate_article(self, content: str):
+        """使用模型流式生成文章"""
         article_prompt = f"""
 基于以下新闻搜索结果，请撰写一篇完整的新闻文章。
 
@@ -45,18 +45,12 @@ class ArticleGenerator:
 """
         
         try:
-            response = self.model.generate_content(article_prompt)
-            
-            # 提取生成的文本
-            if isinstance(response, dict) and "text" in response:
-                return response["text"].strip()
-            elif hasattr(response, 'text'):
-                return response.text.strip()
-            else:
-                return str(response).strip()
+            for token in self.model.stream_generate_content(article_prompt, temperature=0.7):
+                if token:
+                    yield token
         except Exception as e:
             print(f"文章生成失败: {e}")
-            return f"文章生成失败: {str(e)}"
+            yield f"文章生成失败: {str(e)}"
     
     def save_article(self, article: str, output_file: str = None) -> str:
         """保存生成的文章到文件"""
@@ -83,7 +77,8 @@ class ArticleGenerator:
         print("正在生成文章...")
         
         # 生成文章
-        article = self.generate_article(content)
+        # 使用流式生成，然后收集结果
+        article = "".join(self.stream_generate_article(content))
         
         if not article or "生成失败" in article:
             print("文章生成失败")

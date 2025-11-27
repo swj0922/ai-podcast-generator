@@ -27,16 +27,6 @@ class BaseModel(ABC):
         pass
     
     @abstractmethod
-    def generate_content(self, prompt: str, **kwargs) -> str:
-        """生成内容"""
-        pass
-    
-    @abstractmethod
-    def generate_content_with_tools(self, contents: List[Dict], tools: List[Dict], **kwargs) -> Dict[str, Any]:
-        """使用工具生成内容"""
-        pass
-
-    @abstractmethod
     def stream_generate_with_tools(self, contents: List[Dict], tools: List[Dict], **kwargs):
         pass
 
@@ -59,23 +49,6 @@ class GeminiModel(BaseModel):
             print("错误：未安装openai库，请运行 pip install openai")
             sys.exit(1)
     
-    def generate_content(self, prompt: str, temperature: float = 0.7, max_tokens: int = 32000) -> str:
-        """使用Gemini生成内容"""
-        try:
-            response = self.client.chat.completions.create(
-                model=self.model_name,
-                messages=[
-                    {"role": "user", "content": prompt}
-                ],
-                temperature=temperature,
-                max_tokens=max_tokens
-            )
-            
-            return response.choices[0].message.content.strip()
-        except Exception as e:
-            print(f"Gemini生成内容失败: {e}")
-            return f"生成失败: {str(e)}"
-
     def stream_generate_content(self, prompt: str, temperature: float = 0.7, max_tokens: int = 32000):
         try:
             response = self.client.chat.completions.create(
@@ -101,61 +74,6 @@ class GeminiModel(BaseModel):
         except Exception as e:
             yield ""
     
-    def generate_content_with_tools(self, contents: List[Dict], tools: List[Dict], temperature: float = 0.7, max_tokens: int = 32000) -> Dict[str, Any]:
-        """使用Gemini和工具生成内容"""
-        try:
-            # 转换消息格式
-            messages = []
-            for content in contents:
-                role = content.get("role", "user")
-                text = content.get("text", "")
-                messages.append({"role": role, "content": text})
-            
-            # 转换工具格式
-            openai_tools = []
-            for tool in tools:
-                openai_tools.append({
-                    "type": "function",
-                    "function": tool
-                })
-            
-            response = self.client.chat.completions.create(
-                model=self.model_name,
-                messages=messages,
-                tools=openai_tools,
-                tool_choice="auto",
-                temperature=temperature,
-                max_tokens=max_tokens
-            )
-
-            # 提取函数调用信息
-            function_call = None
-            if response.choices[0].message.tool_calls:
-                tool_call = response.choices[0].message.tool_calls[0]
-                function_call = {
-                    "name": tool_call.function.name,
-                    "arguments": tool_call.function.arguments
-                }
-            
-            return {
-                "text": response.choices[0].message.content,
-                "function_call": function_call,
-                "model_version": self.model_name,
-                "usage_metadata": {
-                    "prompt_tokens": response.usage.prompt_tokens,
-                    "completion_tokens": response.usage.completion_tokens,
-                    "total_tokens": response.usage.total_tokens
-                }
-            }
-        except Exception as e:
-            print(f"Gemini生成内容失败: {e}")
-            return {
-                "text": f"生成失败: {str(e)}",
-                "function_call": None,
-                "model_version": None,
-                "usage_metadata": None
-            }
-
     def stream_generate_with_tools(self, contents: List[Dict], tools: List[Dict], temperature: float = 0.7, max_tokens: int = 32000):
         try:
             messages = []
@@ -217,23 +135,6 @@ class DoubaoModel(BaseModel):
             print("错误：未安装openai库，请运行 pip install openai")
             sys.exit(1)
     
-    def generate_content(self, prompt: str, temperature: float = 0.7, max_tokens: int = 32000) -> str:
-        """使用Doubao生成内容"""
-        try:
-            response = self.client.chat.completions.create(
-                model=self.model_name,
-                messages=[
-                    {"role": "user", "content": prompt}
-                ],
-                temperature=temperature,
-                max_tokens=max_tokens
-            )
-            
-            return response.choices[0].message.content.strip()
-        except Exception as e:
-            print(f"Doubao生成内容失败: {e}")
-            return f"生成失败: {str(e)}"
-
     def stream_generate_content(self, prompt: str, temperature: float = 0.7, max_tokens: int = 32000):
         try:
             response = self.client.chat.completions.create(
@@ -259,63 +160,6 @@ class DoubaoModel(BaseModel):
         except Exception as e:
             yield ""
     
-    def generate_content_with_tools(self, contents: List[Dict], tools: List[Dict], temperature: int = 0.7, max_tokens: int = 32000) -> Dict[str, Any]:
-        """使用Doubao和工具生成内容"""
-        try:
-            # 转换消息格式
-            messages = []
-            for content in contents:
-                role = content.get("role", "user")
-                text = content.get("text", "")
-                messages.append({"role": role, "content": text})
-            
-            # 转换工具格式
-            openai_tools = []
-            for tool in tools:
-                openai_tools.append({
-                    "type": "function",
-                    "function": tool
-                })
-            
-            response = self.client.chat.completions.create(
-                model=self.model_name,
-                messages=messages,
-                tools=openai_tools,
-                tool_choice="auto",
-                temperature=temperature,
-                max_tokens=max_tokens
-            )
-            
-            # 提取函数调用信息
-            function_call = None
-            if response.choices[0].message.tool_calls:
-                tool_call = response.choices[0].message.tool_calls[0]
-                function_call = {
-                    "name": tool_call.function.name,
-                    "arguments": tool_call.function.arguments
-                }
-            
-            return {
-                "text": response.choices[0].message.content,
-                "function_call": function_call,
-                "model_version": self.model_name,
-                "usage_metadata": {
-                    "prompt_tokens": response.usage.prompt_tokens,
-                    "completion_tokens": response.usage.completion_tokens,
-                    "total_tokens": response.usage.total_tokens
-                },
-                "response_id": response.id
-            }
-        except Exception as e:
-            print(f"Doubao生成内容失败: {e}")
-            return {
-                "text": f"生成失败: {str(e)}",
-                "function_call": None,
-                "model_version": None,
-                "usage_metadata": None,
-                "response_id": None
-            }
-
     def stream_generate_with_tools(self, contents: List[Dict], tools: List[Dict], temperature: float = 0.7, max_tokens: int = 32000):
         try:
             messages = []
@@ -377,23 +221,6 @@ class QwenModel(BaseModel):
             print(f"初始化通义千问客户端失败: {e}")
             sys.exit(1)
     
-    def generate_content(self, prompt: str, temperature: float = 0.7, max_tokens: int = 32768) -> str:
-        """使用Qwen生成内容"""
-        try:
-            response = self.client.chat.completions.create(
-                model=self.model_name,
-                messages=[
-                    {"role": "user", "content": prompt}
-                ],
-                max_tokens=max_tokens,
-                temperature=temperature
-            )
-            
-            return response.choices[0].message.content.strip()
-        except Exception as e:
-            print(f"Qwen生成内容失败: {e}")
-            return f"生成失败: {str(e)}"
-
     def stream_generate_content(self, prompt: str, temperature: float = 0.7, max_tokens: int = 32768):
         try:
             response = self.client.chat.completions.create(
@@ -419,66 +246,6 @@ class QwenModel(BaseModel):
         except Exception as e:
             yield ""
     
-    def generate_content_with_tools(self, contents: List[Dict], tools: List[Dict], temperature: int = 0.7, max_tokens: int = 32768) -> Dict[str, Any]:
-        """使用Qwen和工具生成内容"""
-        try:
-            # 转换消息格式
-            messages = []
-            for content in contents:
-                role = content.get("role", "user")
-                # 确保角色值是Qwen API支持的值
-                if role not in ["system", "user", "assistant", "tool"]:
-                    role = "user"
-                text = content.get("text", "")
-                messages.append({"role": role, "content": text})
-            
-            # 转换工具格式
-            openai_tools = []
-            for tool in tools:
-                openai_tools.append({
-                    "type": "function",
-                    "function": tool
-                })
-            
-            response = self.client.chat.completions.create(
-                model=self.model_name,
-                messages=messages,
-                tools=openai_tools,
-                tool_choice="auto",
-                temperature=temperature,
-                max_tokens=max_tokens
-            )
-            
-            # 提取函数调用信息
-            function_call = None
-            if response.choices[0].message.tool_calls:
-                tool_call = response.choices[0].message.tool_calls[0]
-                function_call = {
-                    "name": tool_call.function.name,
-                    "arguments": tool_call.function.arguments
-                }
-            
-            return {
-                "text": response.choices[0].message.content,
-                "function_call": function_call,
-                "model_version": self.model_name,
-                "usage_metadata": {
-                    "prompt_tokens": response.usage.prompt_tokens,
-                    "completion_tokens": response.usage.completion_tokens,
-                    "total_tokens": response.usage.total_tokens
-                },
-                "response_id": response.id
-            }
-        except Exception as e:
-            print(f"Qwen生成内容失败: {e}")
-            return {
-                "text": f"生成失败: {str(e)}",
-                "function_call": None,
-                "model_version": None,
-                "usage_metadata": None,
-                "response_id": None
-            }
-
     def stream_generate_with_tools(self, contents: List[Dict], tools: List[Dict], temperature: float = 0.7, max_tokens: int = 32768):
         try:
             messages = []
