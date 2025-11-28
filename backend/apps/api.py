@@ -42,12 +42,12 @@ from backend.db.chat_history_manager import ChatHistoryManager
 # 导入模型使用跟踪器
 from backend.db.model_usage_tracker import ModelUsageTracker
 # 导入脚本管理器
-from backend.db.script_manager import ScriptManager
+from backend.db.script_manager import script_manager
 
 # 从.env文件加载环境变量
 from dotenv import load_dotenv
 from backend.core.settings_manager import settings_manager
-from backend.core.utils import select_voice_name, get_media_type_by_ext, infer_podcast_type
+from backend.core.utils import select_voice_name, get_media_type_by_ext
 load_dotenv()
 
 MODEL_NAME = os.getenv("MODEL_NAME", "gemini-2.5-flash")
@@ -72,7 +72,7 @@ app.add_middleware(
 # 数据模型定义
 class ChatRequest(BaseModel):
     message: str = Field(..., description="用户输入的消息")
-    type: str = Field(default="general", description="聊天类型: general, science, bedtime, jokes")
+    type: str = Field(default=None, description="聊天类型: news, science, bedtime, jokes")
     session_id: Optional[str] = Field(None, description="会话ID，用于维护对话上下文")
 
 '''
@@ -115,7 +115,7 @@ chat_history_manager = ChatHistoryManager()
 # 初始化模型使用跟踪器
 usage_tracker = ModelUsageTracker()
 # 初始化脚本管理器
-script_manager = ScriptManager()
+script_manager = script_manager
 # 初始化任务管理器
 from backend.db.job_manager import JobManager
 job_manager = JobManager()
@@ -137,7 +137,7 @@ async def health_check():
     return {"status": "healthy", "timestamp": datetime.now().isoformat()}
 
 @app.get("/api/chat/stream")
-async def chat_stream(message: str, type: str = "general", session_id: Optional[str] = None, chat_id: Optional[int] = None):
+async def chat_stream(message: str, type: str, session_id: Optional[str] = None, chat_id: Optional[int] = None):
     try:
         print("=" * 80)
         print(f"📨 [API] 收到流式聊天请求")
@@ -218,9 +218,7 @@ async def chat_stream(message: str, type: str = "general", session_id: Optional[
             similarity_result = {"has_similar": False}
             allowed_types = {"news", "jokes", "bedtime", "science"}
             if chosen_type not in allowed_types:
-                chosen_type = "general"
-            if chosen_type == "general":
-                chosen_type = infer_podcast_type(message)
+                chosen_type = "science"
             
             print(f"选择的类型: {chosen_type}")
             
@@ -290,6 +288,11 @@ async def chat_stream(message: str, type: str = "general", session_id: Optional[
                             func_args = {}
                     
                     print(f"🔧 [CHAT_STREAM] 执行工具调用: {func}, 参数: {func_args}")
+                    
+                    # 修正：如果工具是 generate_podcast，强制注入 type 参数
+                    if func == "generate_podcast":
+                        print(f"🔧 [CHAT_STREAM] 自动注入 type 参数: {chosen_type}")
+                        func_args["type"] = chosen_type
                     
                     # 使用 ToolService 执行工具
                     from backend.apps.tool_service import tool_service
@@ -638,12 +641,22 @@ async def process_podcast_generation(podcast_id: str, topic: str, podcast_type: 
         
         # 根据类型生成播客
         if podcast_type == "news":
+            # 定义进度回调
+            def progress_callback(progress, message):
+                # 如果progress为None，保持当前进度不变，只更新消息
+                current_job = job_manager.get_job(podcast_id)
+                current_progress = current_job.get("progress", 10) if current_job else 10
+                
+                new_progress = progress if progress is not None else current_progress
+                job_manager.update_job_status(podcast_id, "处理中", new_progress, message=message)
+                
             # 使用新闻流水线（仅生成脚本）
             pipeline = PodcastPipeline()
             result = pipeline.broadcast_pipeline(
                 specific_topic=topic,
                 language=language,
-                include_audio=False
+                include_audio=False,
+                progress_callback=progress_callback
             )
             
             script_path = result.get("script")
@@ -653,7 +666,7 @@ async def process_podcast_generation(podcast_id: str, topic: str, podcast_type: 
             job_manager.update_job_files(podcast_id, script_file=script_path)
             
         else:
-            # 使用Agent生成
+            # 使用Agent生成（除新闻播客以外的播客生成）
             # 1. 选择Agent和声音
             ai_settings = settings_manager.get_ai_settings()
             model_name = ai_settings.get("model") or MODEL_NAME

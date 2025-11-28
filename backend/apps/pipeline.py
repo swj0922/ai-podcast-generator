@@ -21,7 +21,7 @@ from backend.audio.pcmtomp3 import pcm_to_wav
 class PodcastPipeline:
     """播客制作完整流水线"""
     
-    def __init__(self, language='english'):
+    def __init__(self, language='chinese'):
         """初始化流水线"""
         # 从.env文件加载环境变量
         #load_dotenv()
@@ -79,8 +79,8 @@ class PodcastPipeline:
             print(f"新闻搜索失败: {e}")
             return ""
     
-    def step2_generate_article(self, search_file: str) -> str:
-        """步骤2：将搜索结果生成新闻文章"""
+    def step2_generate_article(self, search_file: str, topic: str = "", progress_callback=None) -> str:
+        """步骤2：将搜索结果生成新闻文章，并进行评估优化"""
         print("\n" + "="*50)
         print("步骤2：生成新闻文章")
         print("="*50)
@@ -90,14 +90,58 @@ class PodcastPipeline:
             if not self.article_generator:
                 self.article_generator = ArticleGenerator(model_name=self.model_name)
             
-            # 生成文章
+            # 生成初始文章
             text_dir = os.path.join(self.output_dir, "text")
             os.makedirs(text_dir, exist_ok=True)
             article_file = os.path.join(text_dir, "generated_article.txt")
             output_path = self.article_generator.process_news_file(search_file, article_file)
             
             if output_path:
-                print(f"文章生成完成：{output_path}")
+                print(f"初始文章生成完成：{output_path}")
+                
+                # --- 新增：评估与优化流程 ---
+                if topic:
+                    print("\n正在启动评估优化流程...")
+                    if progress_callback:
+                        progress_callback(30, "正在启动智能评估优化流程...")
+                        
+                    try:
+                        from backend.core.eval_agent import NewsEvaluator
+                        evaluator = NewsEvaluator(model_name=self.model_name)
+                        
+                        # 读取当前文章内容
+                        with open(output_path, 'r', encoding='utf-8') as f:
+                            current_article = f.read()
+                        
+                        # 定义内部回调，用于将评估代理的文本消息转换为进度更新
+                        def eval_callback(msg):
+                            print(f"Eval Agent: {msg}")
+                            if progress_callback:
+                                # 保持在30-50%的进度范围内波动，或者只是更新消息
+                                progress_callback(None, f"智能优化中: {msg}")
+
+                        # 运行优化循环
+                        refined_article = evaluator.run_refinement_loop(current_article, topic, progress_callback=eval_callback)
+                        
+                        # 如果文章有变化，保存回去
+                        if refined_article != current_article:
+                            print("文章已优化，正在保存...")
+                            if progress_callback:
+                                progress_callback(50, "文章优化完成，正在保存...")
+                            with open(output_path, 'w', encoding='utf-8') as f:
+                                f.write(refined_article)
+                            print(f"优化后的文章已保存：{output_path}")
+                        else:
+                            print("文章无需优化或优化未产生变化。")
+                            if progress_callback:
+                                progress_callback(50, "文章评估完成，无需额外优化。")
+                            
+                    except Exception as eval_e:
+                        print(f"评估优化流程出错（不影响主流程）: {eval_e}")
+                        if progress_callback:
+                            progress_callback(None, f"评估流程警告: {str(eval_e)}")
+                # ---------------------------
+                
                 return output_path
             else:
                 print("文章生成失败")
@@ -177,10 +221,11 @@ class PodcastPipeline:
             print(f"音频转换失败: {e}")
             return ""
     
-    def broadcast_pipeline(self, specific_topic: str = None, language: str = 'english', include_audio: bool = True) -> Dict[str, str]:
+    def broadcast_pipeline(self, specific_topic: str = None, language: str = 'english', include_audio: bool = True, progress_callback=None) -> Dict[str, str]:
         """运行播客制作流水线
 
         当 include_audio=False 时，仅执行到生成播客脚本，不进行语音合成与音频转换。
+        progress_callback: 用于报告进度的回调函数，接收 (progress, message) 参数
         """
         print("\n" + "="*60)
         print("🎙️  播客制作完整流水线启动  🎙️")
@@ -208,7 +253,7 @@ class PodcastPipeline:
             results['search_file'] = search_file
             
             # 步骤2：生成文章
-            article_file = self.step2_generate_article(search_file)
+            article_file = self.step2_generate_article(search_file, topic=specific_topic, progress_callback=progress_callback)
             if not article_file:
                 print("❌ 文章生成失败，流水线终止")
                 return results

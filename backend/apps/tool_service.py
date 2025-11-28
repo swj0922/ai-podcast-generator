@@ -120,7 +120,7 @@ class ToolService:
 
             # 步骤2：生成文章
             yield self._create_status_event("正在生成新闻文章...", session_id)
-            article_file = await asyncio.to_thread(self.pipeline.step2_generate_article, search_file)
+            article_file = await asyncio.to_thread(self.pipeline.step2_generate_article, search_file, topic)
             if not article_file:
                 yield self._create_error_event("文章生成失败")
                 return

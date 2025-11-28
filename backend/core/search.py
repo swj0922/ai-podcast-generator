@@ -20,7 +20,7 @@ class NewsDeepSearch:
         print(f"新闻搜索器已初始化，使用模型：{model_name}")
     
 
-    def search_news(self, query: str, max_results: int = 5) -> List[Dict]:
+    def search_news(self, query: str, max_results: int = 3) -> List[Dict]:
         """使用Tavily搜索新闻"""
         try:
             response = self.tavily_client.search(
@@ -38,7 +38,7 @@ class NewsDeepSearch:
     def stream_summarize_with_model(self, content: str, original_question: str):
         """使用指定模型流式对内容进行总结"""
         summarize_prompt = f"""
-        请总结以下内容，只保留与主题相关的信息：
+        根据给定主题，请总结以下内容：
         
         主题：{original_question}
         
@@ -46,7 +46,7 @@ class NewsDeepSearch:
         {content}
         
         要求：
-        1. 只总结与主题相关的内容
+        1. 删除与主题完全无关的内容，只保留与主题有一定关系的内容
         2. 保持客观和准确，不要做任何解释
         3. 如果内容与主题没有任何相关性，请返回"无关"
         """
@@ -84,7 +84,7 @@ class NewsDeepSearch:
         
         # 直接搜索原始问题
         print("正在搜索新闻...")
-        search_results = self.search_news(user_question, max_results=5)
+        search_results = self.search_news(user_question, max_results=3)
         print(f"search_results是:{search_results}")
         if not search_results:
             print("未找到相关新闻")
@@ -95,8 +95,8 @@ class NewsDeepSearch:
         # 并行总结所有结果
         print("正在总结搜索结果...")
         processed_results = []
-        # 创建一个线程池执行器，最多同时运行5个工作线程
-        with concurrent.futures.ThreadPoolExecutor(max_workers=5) as executor:
+        # 创建一个线程池执行器，最多同时运行3个工作线程
+        with concurrent.futures.ThreadPoolExecutor(max_workers=3) as executor:
             # 对 all_results 中的每个搜索结果，提交一个任务到线程池
             # 任务是调用 self.process_search_result 方法，传入搜索结果和用户问题
             # 字典的键是Future对象（代表异步任务），值是对应的原始搜索结果

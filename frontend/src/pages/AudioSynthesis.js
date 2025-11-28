@@ -68,10 +68,10 @@ const AudioSynthesis = () => {
           <Space size="large" style={{ width: '100%' }}>
             <Form.Item name="type" label="播客类型" initialValue="general" style={{ flex: 1 }}>
               <Select>
-                <Option value="general">通用</Option>
+                <Option value="general">新闻</Option>
                 <Option value="science">科普</Option>
                 <Option value="jokes">笑话</Option>
-                <Option value="bedtime">睡前</Option>
+                <Option value="bedtime">故事</Option>
               </Select>
             </Form.Item>
             <Form.Item name="voice_name" label="音色" style={{ flex: 1 }}>
