@@ -19,6 +19,7 @@ wheels/
 *.egg-info/
 .installed.cfg
 *.egg
+*.pyc
 
 # Virtual environments
 venv/
@@ -62,6 +63,7 @@ yarn-error.log*
 # Database
 *.db
 *.sqlite3
+data/chroma_db/
 
 # Data files
 /data/output/
