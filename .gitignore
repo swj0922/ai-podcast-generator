@@ -63,10 +63,11 @@ yarn-error.log*
 # Database
 *.db
 *.sqlite3
-data/chroma_db/
+
 
 # Data files
-/data/output/
+data/
+backend/apps/data/
 
 # Temporary files
 tmp/
