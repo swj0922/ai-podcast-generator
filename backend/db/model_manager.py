@@ -34,21 +34,9 @@ class BaseModel(ABC):
     def stream_generate_content(self, prompt: str, **kwargs):
         pass
 
-class GeminiModel(BaseModel):
-    """Gemini模型实现，使用OpenAI兼容格式"""
-    
-    def _initialize_client(self):
-        """初始化Gemini客户端"""
-        try:
-            import openai
-            self.client = openai.OpenAI(
-                api_key=self.api_key,
-                base_url="https://generativelanguage.googleapis.com/v1beta/openai/"
-            )
-        except ImportError:
-            print("错误：未安装openai库，请运行 pip install openai")
-            sys.exit(1)
-    
+class BaseOpenAIModel(BaseModel):
+    """基于OpenAI兼容接口的模型基类"""
+
     def stream_generate_content(self, prompt: str, temperature: float = 0.7, max_tokens: int = 32000):
         try:
             response = self.client.chat.completions.create(
@@ -79,11 +67,16 @@ class GeminiModel(BaseModel):
             messages = []
             for content in contents:
                 role = content.get("role", "user")
+                # Qwen strict role check
+                if role not in ["system", "user", "assistant", "tool"]:
+                    role = "user"
                 text = content.get("text", "")
                 messages.append({"role": role, "content": text})
+            
             openai_tools = []
             for tool in tools:
                 openai_tools.append({"type": "function", "function": tool})
+            
             response = self.client.chat.completions.create(
                 model=self.model_name,
                 messages=messages,
@@ -120,7 +113,21 @@ class GeminiModel(BaseModel):
         except Exception as e:
             yield {"type": "error", "error": str(e)}
 
-class DoubaoModel(BaseModel):
+class GeminiModel(BaseOpenAIModel):
+    """Gemini模型实现，使用OpenAI兼容格式"""
+    
+    def _initialize_client(self):
+        """初始化Gemini客户端"""
+        try:
+            import openai
+            self.client = openai.OpenAI(
+                api_key=self.api_key,
+                base_url="https://generativelanguage.googleapis.com/v1beta/openai/"
+            )
+        except ImportError:
+            raise ImportError("未安装openai库，请运行 pip install openai")
+
+class DoubaoModel(BaseOpenAIModel):
     """Doubao模型实现，使用OpenAI兼容格式"""
     
     def _initialize_client(self):
@@ -132,78 +139,9 @@ class DoubaoModel(BaseModel):
                 base_url="https://ark.cn-beijing.volces.com/api/v3"  # 豆包兼容接口
             )
         except ImportError:
-            print("错误：未安装openai库，请运行 pip install openai")
-            sys.exit(1)
-    
-    def stream_generate_content(self, prompt: str, temperature: float = 0.7, max_tokens: int = 32000):
-        try:
-            response = self.client.chat.completions.create(
-                model=self.model_name,
-                messages=[
-                    {"role": "user", "content": prompt}
-                ],
-                temperature=temperature,
-                max_tokens=max_tokens,
-                stream=True
-            )
-            for chunk in response:
-                try:
-                    choice = chunk.choices[0]
-                    delta = getattr(choice, "delta", None) or choice.get("delta")
-                    if delta:
-                        if (hasattr(delta, "content") and delta.content) or (isinstance(delta, dict) and delta.get("content")):
-                            text = delta.content if hasattr(delta, "content") else delta.get("content")
-                            if text:
-                                yield text
-                except Exception:
-                    continue
-        except Exception as e:
-            yield ""
-    
-    def stream_generate_with_tools(self, contents: List[Dict], tools: List[Dict], temperature: float = 0.7, max_tokens: int = 32000):
-        try:
-            messages = []
-            for content in contents:
-                role = content.get("role", "user")
-                text = content.get("text", "")
-                messages.append({"role": role, "content": text})
-            openai_tools = []
-            for tool in tools:
-                openai_tools.append({"type": "function", "function": tool})
-            response = self.client.chat.completions.create(
-                model=self.model_name,
-                messages=messages,
-                tools=openai_tools,
-                tool_choice="auto",
-                temperature=temperature,
-                max_tokens=max_tokens,
-                stream=True
-            )
-            for chunk in response:
-                try:
-                    choice = chunk.choices[0]
-                    delta = getattr(choice, "delta", None) or choice.get("delta")
-                    if delta:
-                        if (hasattr(delta, "content") and delta.content) or (isinstance(delta, dict) and delta.get("content")):
-                            text = delta.content if hasattr(delta, "content") else delta.get("content")
-                            yield {"type": "token", "text": text}
-                        tool_calls = getattr(delta, "tool_calls", None) or (delta.get("tool_calls") if isinstance(delta, dict) else None)
-                        if tool_calls:
-                            for tc in tool_calls:
-                                fn = getattr(tc, "function", None) or tc.get("function")
-                                name = getattr(fn, "name", None) if fn else (fn.get("name") if isinstance(fn, dict) else None)
-                                args = getattr(fn, "arguments", None) if fn else (fn.get("arguments") if isinstance(fn, dict) else None)
-                                if args or name:
-                                    yield {"type": "tool_delta", "name": name, "arguments": args or ""}
-                    finish = getattr(choice, "finish_reason", None) or choice.get("finish_reason")
-                    if finish:
-                        yield {"type": "finish", "reason": finish}
-                except Exception:
-                    continue
-        except Exception as e:
-            yield {"type": "error", "error": str(e)}
+            raise ImportError("未安装openai库，请运行 pip install openai")
 
-class QwenModel(BaseModel):
+class QwenModel(BaseOpenAIModel):
     """通义千问模型实现，使用OpenAI兼容格式"""
     
     def _initialize_client(self):
@@ -215,81 +153,9 @@ class QwenModel(BaseModel):
                 base_url="https://dashscope.aliyuncs.com/compatible-mode/v1"  
             )
         except ImportError:
-            print("错误：未安装openai库，请运行 pip install openai")
-            sys.exit(1)
+            raise ImportError("未安装openai库，请运行 pip install openai")
         except Exception as e:
-            print(f"初始化通义千问客户端失败: {e}")
-            sys.exit(1)
-    
-    def stream_generate_content(self, prompt: str, temperature: float = 0.7, max_tokens: int = 32768):
-        try:
-            response = self.client.chat.completions.create(
-                model=self.model_name,
-                messages=[
-                    {"role": "user", "content": prompt}
-                ],
-                temperature=temperature,
-                max_tokens=max_tokens,
-                stream=True
-            )
-            for chunk in response:
-                try:
-                    choice = chunk.choices[0]
-                    delta = getattr(choice, "delta", None) or choice.get("delta")
-                    if delta:
-                        if (hasattr(delta, "content") and delta.content) or (isinstance(delta, dict) and delta.get("content")):
-                            text = delta.content if hasattr(delta, "content") else delta.get("content")
-                            if text:
-                                yield text
-                except Exception:
-                    continue
-        except Exception as e:
-            yield ""
-    
-    def stream_generate_with_tools(self, contents: List[Dict], tools: List[Dict], temperature: float = 0.7, max_tokens: int = 32768):
-        try:
-            messages = []
-            for content in contents:
-                role = content.get("role", "user")
-                if role not in ["system", "user", "assistant", "tool"]:
-                    role = "user"
-                text = content.get("text", "")
-                messages.append({"role": role, "content": text})
-            openai_tools = []
-            for tool in tools:
-                openai_tools.append({"type": "function", "function": tool})
-            response = self.client.chat.completions.create(
-                model=self.model_name,
-                messages=messages,
-                tools=openai_tools,
-                tool_choice="auto",
-                temperature=temperature,
-                max_tokens=max_tokens,
-                stream=True
-            )
-            for chunk in response:
-                try:
-                    choice = chunk.choices[0]
-                    delta = getattr(choice, "delta", None) or choice.get("delta")
-                    if delta:
-                        if (hasattr(delta, "content") and delta.content) or (isinstance(delta, dict) and delta.get("content")):
-                            text = delta.content if hasattr(delta, "content") else delta.get("content")
-                            yield {"type": "token", "text": text}
-                        tool_calls = getattr(delta, "tool_calls", None) or (delta.get("tool_calls") if isinstance(delta, dict) else None)
-                        if tool_calls:
-                            for tc in tool_calls:
-                                fn = getattr(tc, "function", None) or tc.get("function")
-                                name = getattr(fn, "name", None) if fn else (fn.get("name") if isinstance(fn, dict) else None)
-                                args = getattr(fn, "arguments", None) if fn else (fn.get("arguments") if isinstance(fn, dict) else None)
-                                if args or name:
-                                    yield {"type": "tool_delta", "name": name, "arguments": args or ""}
-                    finish = getattr(choice, "finish_reason", None) or choice.get("finish_reason")
-                    if finish:
-                        yield {"type": "finish", "reason": finish}
-                except Exception:
-                    continue
-        except Exception as e:
-            yield {"type": "error", "error": str(e)}
+            raise RuntimeError(f"初始化通义千问客户端失败: {e}")
 
 class ModelManager:
     """模型管理器，负责创建和管理不同类型的模型"""
@@ -313,8 +179,7 @@ class ModelManager:
         # 获取对应的API密钥
         api_key = self.api_keys.get(model_type)
         if not api_key:
-            print(f"错误：未找到{model_type}的API密钥")
-            sys.exit(1)
+            raise ValueError(f"未找到{model_type}的API密钥")
         
         # 创建模型实例
         if model_type == "gemini":
@@ -324,8 +189,7 @@ class ModelManager:
         elif model_type == "qwen":
             model = QwenModel(api_key, model_name)
         else:
-            print(f"错误：不支持的模型类型 {model_type}")
-            sys.exit(1)
+            raise ValueError(f"不支持的模型类型 {model_type}")
 
         return model
     
@@ -340,10 +204,7 @@ class ModelManager:
         elif "qwen" in model_name_lower:
             return "qwen"
         else:
-            print(f"错误：无法识别模型类型，模型名称 {model_name} 中不包含已知模型标识")
-            print(f"支持的模型标识: gemini, qwen, doubao")
-            sys.exit(1)
-    
+            raise ValueError(f"无法识别模型类型，模型名称 {model_name} 中不包含已知模型标识 (gemini, qwen, doubao)")
 
 # 创建全局模型管理器实例
 model_manager = ModelManager()
