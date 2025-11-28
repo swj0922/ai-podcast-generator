@@ -22,11 +22,11 @@ get_hot_topic_declaration = {
 # 定义生成播客的函数信息
 generate_podcast_declaration = {
     "name": "generate_podcast",
-    "description": "用于生成播客文本",
+    "description": "用于生成播客文本，涉及的播客类型有：新闻，笑话，睡前格式，科普",
     "parameters": {
         "type": "object",
         "properties": {
-            "topic": {"type": "string", "description": "播客主题"},
+            "topic": {"type": "string", "description": "文本主题"},
             "language": {"type": "string", "enum": ["english", "chinese"], "description": "播客语言", "default":"chinese"}
         },
         "required": ["language"]

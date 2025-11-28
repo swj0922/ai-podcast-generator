@@ -216,3 +216,18 @@ class JobManager:
         """关闭数据库连接"""
         if self.connection and self.connection.is_connected():
             self.connection.close()
+
+    def delete_job(self, job_id: str) -> bool:
+        """删除任务"""
+        try:
+            conn = self._get_connection()
+            cursor = conn.cursor()
+            delete_query = "DELETE FROM podcast_jobs WHERE id = %s"
+            cursor.execute(delete_query, (job_id,))
+            conn.commit()
+            success = cursor.rowcount > 0
+            cursor.close()
+            return success
+        except Error as e:
+            print(f"❌ [JobManager] 删除任务失败: {e}")
+            return False

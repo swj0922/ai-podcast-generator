@@ -781,7 +781,8 @@ async def get_podcast_audio(podcast_id: str):
 @app.delete("/api/podcasts/{podcast_id}")
 async def delete_podcast(podcast_id: str):
     """删除播客"""
-    if podcast_id not in podcasts_db:
+    job = job_manager.get_job(podcast_id)
+    if not job:
         raise HTTPException(status_code=404, detail="播客不存在")
     
     try:
@@ -794,8 +795,9 @@ async def delete_podcast(podcast_id: str):
         for audio_id in audio_ids_to_delete:
             del audio_files_db[audio_id]
         
-        # 删除播客记录
-        del podcasts_db[podcast_id]
+        # 删除任务记录
+        if not job_manager.delete_job(podcast_id):
+            raise HTTPException(status_code=500, detail="删除播客失败: 数据库删除失败")
         
         return {"message": "播客删除成功"}
     except Exception as e:
@@ -819,11 +821,15 @@ def ensure_scanned_audio_files():
             created_at = datetime.fromtimestamp(os.path.getmtime(fpath)).isoformat()
             podcast_id = ''
             podcast_title = ''
-            for pid, pdata in podcasts_db.items():
-                if pdata.get('audio_file') == fpath:
-                    podcast_id = pid
-                    podcast_title = pdata.get('title', '')
-                    break
+            try:
+                jobs = job_manager.get_all_jobs(limit=200)
+                for job in jobs:
+                    if job.get('audio_file') == fpath:
+                        podcast_id = job.get('id', '')
+                        podcast_title = job.get('title', '')
+                        break
+            except Exception:
+                pass
             audio_files_db[fid] = {
                 'id': fid,
                 'filename': fname,

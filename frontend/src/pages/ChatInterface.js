@@ -1,33 +1,27 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { 
-  Card, 
-  Input, 
-  Button, 
-  List, 
-  Avatar, 
-  Typography, 
-  Space, 
+import {
+  Input,
+  Button,
+  List,
+  Avatar,
+  Typography,
+  Space,
   Tag,
   message,
   Spin,
-  Row,
-  Col,
   Pagination,
   Popconfirm,
   Checkbox,
-  Layout,
   Tooltip,
   Empty,
   Modal,
   Select
 } from 'antd';
-import { 
-  SendOutlined, 
-  MessageOutlined, 
+import {
+  SendOutlined,
+  MessageOutlined,
   UserOutlined,
-  AudioOutlined,
   FileTextOutlined,
-  HistoryOutlined,
   DownloadOutlined,
   DeleteOutlined,
   ReloadOutlined,
@@ -36,7 +30,6 @@ import {
 } from '@ant-design/icons';
 import axios from 'axios';
 
-const { Sider, Content } = Layout;
 const { TextArea } = Input;
 const { Text, Title } = Typography;
 
@@ -69,7 +62,7 @@ const ChatInterface = () => {
     const style = document.createElement('style');
     style.innerHTML = `@keyframes statusBlink { 0% { opacity: 1; } 50% { opacity: 0.2; } 100% { opacity: 1; } }`;
     document.head.appendChild(style);
-    return () => { try { document.head.removeChild(style); } catch (_) {} };
+    return () => { try { document.head.removeChild(style); } catch (_) { } };
   }, []);
 
   const appendAiStatus = (text) => {
@@ -127,13 +120,13 @@ const ChatInterface = () => {
   const fetchChatHistoryRef = useRef(false);
   const fetchChatHistory = useCallback(async (page, pageSize) => {
     if (fetchChatHistoryRef.current) return;
-    
+
     fetchChatHistoryRef.current = true;
     setHistoryLoading(true);
     try {
       const currentPage = page !== undefined ? page : historyPage;
       const currentPageSize = pageSize !== undefined ? pageSize : historyPageSize;
-      
+
       const response = await axios.get(apiUrl('/api/chat/history'), {
         params: { page: currentPage, page_size: currentPageSize }
       });
@@ -158,7 +151,7 @@ const ChatInterface = () => {
         params: { path: audioPath },
         responseType: 'blob'
       });
-      
+
       const url = window.URL.createObjectURL(new Blob([response.data]));
       const link = document.createElement('a');
       link.href = url;
@@ -167,7 +160,7 @@ const ChatInterface = () => {
       link.click();
       document.body.removeChild(link);
       window.URL.revokeObjectURL(url);
-      
+
       message.success('音频文件下载成功');
     } catch (error) {
       console.error('下载音频失败:', error);
@@ -177,28 +170,28 @@ const ChatInterface = () => {
 
   const sendMessage = async () => {
     if (!inputValue.trim()) return;
-    try { if (streamRef.current && streamRef.current.close) { streamRef.current.close(); } } catch (_) {}
+    try { if (streamRef.current && streamRef.current.close) { streamRef.current.close(); } } catch (_) { }
     streamRef.current = null;
-    
+
     const userMessage = {
       key: Date.now(),
       type: 'user',
       content: inputValue,
       timestamp: new Date().toLocaleTimeString(),
     };
-    
+
     setMessages(prev => [...prev, userMessage]);
     const currentInput = inputValue;
     setInputValue('');
     setLoading(true);
-    
+
     try {
       const aiKey = Date.now() + 1;
       aiMsgKeyRef.current = aiKey;
       setMessages(prev => [...prev, { key: aiKey, type: 'ai', content: '', timestamp: new Date().toLocaleTimeString() }]);
       setStatusText('正在处理您的请求...');
       setStatusType('processing');
-      
+
       let url = apiUrl(`/api/chat/stream?message=${encodeURIComponent(currentInput)}&type=${encodeURIComponent(selectedType)}`);
       // 如果存在当前聊天ID (currentChatId)，将其作为参数添加到URL
       // 这样后端可以将消息关联到特定的聊天会话
@@ -281,7 +274,7 @@ const ChatInterface = () => {
 
       es.onerror = (err) => {
         setLoading(false);
-        try { es.close(); } catch (_) {}
+        try { es.close(); } catch (_) { }
         streamRef.current = null;
       };
     } catch (error) {
@@ -356,7 +349,7 @@ const ChatInterface = () => {
     const welcomeMessage = {
       key: 0,
       type: 'ai',
-      content: '您好！我是播客制作系统的AI助手。聊天界面已使用通用对话，直接输入您的问题或需求即可。',
+      content: '您好！我是播客制作系统的AI助手。请直接输入您的问题或需求。',
       timestamp: new Date().toLocaleTimeString(),
     };
     setMessages([welcomeMessage]);
@@ -374,33 +367,33 @@ const ChatInterface = () => {
   useEffect(() => {
     return () => {
       if (streamRef.current) {
-        try { streamRef.current.close(); } catch (_) {}
+        try { streamRef.current.close(); } catch (_) { }
         streamRef.current = null;
       }
     };
   }, []);
 
   return (
-    <div style={{ 
-      height: 'calc(100vh - 112px)', 
-      display: 'flex', 
-      background: '#fff', 
-      borderRadius: 8, 
+    <div style={{
+      height: 'calc(100vh - 112px)',
+      display: 'flex',
+      background: '#fff',
+      borderRadius: 8,
       overflow: 'hidden',
-      boxShadow: '0 1px 2px rgba(0,0,0,0.05)' 
+      boxShadow: '0 1px 2px rgba(0,0,0,0.05)'
     }}>
       {/* 左侧历史记录栏 */}
-      <div style={{ 
-        width: 280, 
-        borderRight: '1px solid #f0f0f0', 
-        display: 'flex', 
+      <div style={{
+        width: 280,
+        borderRight: '1px solid #f0f0f0',
+        display: 'flex',
         flexDirection: 'column',
         background: '#fafafa'
       }}>
         <div style={{ padding: '16px', borderBottom: '1px solid #f0f0f0' }}>
-          <Button 
-            type="primary" 
-            block 
+          <Button
+            type="primary"
+            block
             icon={<PlusOutlined />}
             onClick={startNewChat}
             style={{ borderRadius: 6, height: 40 }}
@@ -408,11 +401,11 @@ const ChatInterface = () => {
             新建对话
           </Button>
         </div>
-        
-        <div style={{ 
-          padding: '12px 16px', 
-          display: 'flex', 
-          justifyContent: 'space-between', 
+
+        <div style={{
+          padding: '12px 16px',
+          display: 'flex',
+          justifyContent: 'space-between',
           alignItems: 'center',
           fontSize: 12,
           color: '#888'
@@ -423,12 +416,12 @@ const ChatInterface = () => {
               <Button type="text" size="small" icon={<ReloadOutlined />} onClick={() => fetchChatHistory()} />
             </Tooltip>
             {selectedChatIds.length > 0 && (
-               <Popconfirm
-                 title={`确定删除 ${selectedChatIds.length} 条记录？`}
-                 onConfirm={deleteSelectedChats}
-               >
-                 <Button type="text" danger size="small" icon={<DeleteOutlined />} />
-               </Popconfirm>
+              <Popconfirm
+                title={`确定删除 ${selectedChatIds.length} 条记录？`}
+                onConfirm={deleteSelectedChats}
+              >
+                <Button type="text" danger size="small" icon={<DeleteOutlined />} />
+              </Popconfirm>
             )}
           </Space>
         </div>
@@ -443,7 +436,7 @@ const ChatInterface = () => {
                 dataSource={chatHistory}
                 split={false}
                 renderItem={item => (
-                  <div 
+                  <div
                     className={`history-item ${currentChatId === parseInt(item.id) ? 'active' : ''}`}
                     onClick={() => loadChatHistory(item.id)}
                     style={{
@@ -473,7 +466,7 @@ const ChatInterface = () => {
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                           <Text type="secondary" style={{ fontSize: 12 }}>{item.date}</Text>
                           <Tag bordered={false} style={{ marginRight: 0, fontSize: 10 }}>
-                             {item.type === 'science' ? '科普' : item.type === 'bedtime' ? '故事' : item.type === 'jokes' ? '笑话' : '通用'}
+                            {item.type === 'science' ? '科普' : item.type === 'bedtime' ? '故事' : item.type === 'jokes' ? '笑话' : '新闻'}
                           </Tag>
                         </div>
                       </div>
@@ -492,7 +485,7 @@ const ChatInterface = () => {
             )}
           </Spin>
         </div>
-        
+
         {historyTotal > 0 && (
           <div style={{ padding: '12px', borderTop: '1px solid #f0f0f0', textAlign: 'center' }}>
             <Pagination
@@ -514,21 +507,21 @@ const ChatInterface = () => {
       {/* 右侧聊天区域 */}
       <div style={{ flex: 1, display: 'flex', flexDirection: 'column', position: 'relative', background: '#fff' }}>
         {/* 顶部标题栏 */}
-        <div style={{ 
-          height: 60, 
-          borderBottom: '1px solid #f0f0f0', 
-          display: 'flex', 
-          alignItems: 'center', 
+        <div style={{
+          height: 60,
+          borderBottom: '1px solid #f0f0f0',
+          display: 'flex',
+          alignItems: 'center',
           padding: '0 24px',
           background: '#fff'
         }}>
-           <Title level={5} style={{ margin: 0 }}>
-             <Space>
-               <MessageOutlined style={{ color: '#1890ff' }} />
-               智能创作助手
-               <Tag color="blue">beta</Tag>
-             </Space>
-           </Title>
+          <Title level={5} style={{ margin: 0 }}>
+            <Space>
+              <MessageOutlined style={{ color: '#1890ff' }} />
+              智能创作助手
+              <Tag color="blue">beta</Tag>
+            </Space>
+          </Title>
         </div>
 
         {/* 消息列表区 */}
@@ -539,24 +532,24 @@ const ChatInterface = () => {
             split={false}
             renderItem={item => (
               <List.Item style={{ padding: '8px 0', border: 'none' }}>
-                <div style={{ 
-                  width: '100%', 
-                  display: 'flex', 
+                <div style={{
+                  width: '100%',
+                  display: 'flex',
                   flexDirection: item.type === 'user' ? 'row-reverse' : 'row',
-                  gap: 12 
+                  gap: 12
                 }}>
-                  <Avatar 
-                    icon={item.type === 'user' ? <UserOutlined /> : <MessageOutlined />} 
-                    style={{ 
+                  <Avatar
+                    icon={item.type === 'user' ? <UserOutlined /> : <MessageOutlined />}
+                    style={{
                       backgroundColor: item.type === 'user' ? '#722ed1' : '#1890ff',
                       flexShrink: 0
-                    }} 
+                    }}
                   />
                   <div style={{ maxWidth: '75%' }}>
                     {/* 昵称 */}
-                    <div style={{ 
-                      fontSize: 12, 
-                      color: '#999', 
+                    <div style={{
+                      fontSize: 12,
+                      color: '#999',
                       marginBottom: 4,
                       textAlign: item.type === 'user' ? 'right' : 'left'
                     }}>
@@ -577,8 +570,8 @@ const ChatInterface = () => {
                       })()
                     )}
                     {/* 气泡 */}
-                    <div style={{ 
-                      padding: '12px 16px', 
+                    <div style={{
+                      padding: '12px 16px',
                       borderRadius: item.type === 'user' ? '16px 16px 4px 16px' : '16px 16px 16px 4px',
                       backgroundColor: item.type === 'user' ? '#722ed1' : '#f5f5f5',
                       color: item.type === 'user' ? '#fff' : '#333',
@@ -587,37 +580,37 @@ const ChatInterface = () => {
                       lineHeight: 1.6
                     }}>
                       <div style={{ whiteSpace: 'pre-wrap' }}>{item.content}</div>
-                      
+
                       {/* 音频附件卡片 */}
                       {item.audioInfo && item.audioInfo.audio && (
-                        <div style={{ 
-                          marginTop: 12, 
-                          padding: 12, 
-                          background: 'rgba(255,255,255,0.9)', 
+                        <div style={{
+                          marginTop: 12,
+                          padding: 12,
+                          background: 'rgba(255,255,255,0.9)',
                           borderRadius: 8,
                           border: '1px solid rgba(0,0,0,0.1)'
                         }}>
                           <div style={{ marginBottom: 8, color: '#333', fontWeight: 500, display: 'flex', alignItems: 'center' }}>
-                            <SoundOutlined style={{ marginRight: 6, color: '#52c41a' }} /> 
+                            <SoundOutlined style={{ marginRight: 6, color: '#52c41a' }} />
                             播客生成完成
                           </div>
-                          <audio 
-                            controls 
+                          <audio
+                            controls
                             style={{ width: '100%', height: 32, marginBottom: 8 }}
                             src={apiUrl(`/api/stream-audio?path=${encodeURIComponent(item.audioInfo.audio)}`)}
                           />
                           <Space size="small">
-                            <Button 
-                              type="primary" 
+                            <Button
+                              type="primary"
                               ghost={item.type === 'user'}
-                              size="small" 
+                              size="small"
                               icon={<DownloadOutlined />}
                               onClick={() => downloadAudio(item.audioInfo.audio)}
                             >
                               下载
                             </Button>
-                            <Button 
-                              size="small" 
+                            <Button
+                              size="small"
                               icon={<FileTextOutlined />}
                               onClick={() => window.open(`/api/view-script?path=${encodeURIComponent(item.audioInfo.script)}`, '_blank')}
                             >
@@ -634,10 +627,10 @@ const ChatInterface = () => {
           />
           <div ref={messagesEndRef} />
           {loading && (
-             <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: '#999', padding: '8px 52px' }}>
-               <Spin size="small" /> 
-               <span>AI 正在思考...</span>
-             </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: '#999', padding: '8px 52px' }}>
+              <Spin size="small" />
+              <span>AI 正在思考...</span>
+            </div>
           )}
         </div>
 
@@ -667,9 +660,9 @@ const ChatInterface = () => {
 
         {/* 底部输入框 */}
         <div style={{ padding: '24px', background: '#fff', borderTop: '1px solid #f0f0f0' }}>
-          <div style={{ 
-            border: '1px solid #d9d9d9', 
-            borderRadius: 8, 
+          <div style={{
+            border: '1px solid #d9d9d9',
+            borderRadius: 8,
             padding: '4px 4px 4px 12px',
             background: '#fff',
             boxShadow: '0 2px 6px rgba(0,0,0,0.02)',
@@ -707,8 +700,8 @@ const ChatInterface = () => {
             />
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingRight: 4 }}>
               <Text type="secondary" style={{ fontSize: 12 }}>Enter 发送，Shift + Enter 换行</Text>
-              <Button 
-                type="primary" 
+              <Button
+                type="primary"
                 icon={<SendOutlined />}
                 onClick={sendMessage}
                 loading={loading}
