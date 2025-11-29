@@ -60,6 +60,7 @@ class BaseOpenAIModel(BaseModel):
                 except Exception:
                     continue
         except Exception as e:
+            print(f"ERROR in stream_generate_content: {e}")
             yield ""
     
     def stream_generate_with_tools(self, contents: List[Dict], tools: List[Dict], temperature: float = 0.7, max_tokens: int = 32000):

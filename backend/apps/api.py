@@ -677,7 +677,11 @@ async def process_podcast_generation(podcast_id: str, topic: str, podcast_type: 
             job_manager.update_job_status(podcast_id, "处理中", 20)
             
             # 2. 生成脚本
-            script_text = await agent.run(topic, language)
+            gen = agent.run_streaming(topic, language)
+            script_text = ""
+            for tok in gen:
+                if tok:
+                    script_text += tok
             
             # 保存脚本
             ts = time.strftime("%Y%m%d_%H%M%S")

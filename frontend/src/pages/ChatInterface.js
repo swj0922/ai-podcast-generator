@@ -26,7 +26,9 @@ import {
   DeleteOutlined,
   ReloadOutlined,
   PlusOutlined,
-  SoundOutlined
+  SoundOutlined,
+  DownOutlined,
+  RightOutlined
 } from '@ant-design/icons';
 import axios from 'axios';
 
@@ -57,6 +59,7 @@ const ChatInterface = () => {
   const [selectedType, setSelectedType] = useState('science');
   const [statusText, setStatusText] = useState(null);
   const [statusType, setStatusType] = useState('idle');
+  const [expandedEpisodes, setExpandedEpisodes] = useState({});
 
   useEffect(() => {
     const style = document.createElement('style');
@@ -78,6 +81,35 @@ const ChatInterface = () => {
   // 滚动到消息底部
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  };
+
+  // Parse episodes from bedtime story content
+  const parseEpisodes = (content) => {
+    const episodes = [];
+    // Match <details> tags with episode content
+    const detailsRegex = /<details>\s*<summary>(.*?)<\/summary>\s*([\s\S]*?)<\/details>/g;
+    let match;
+    let episodeNum = 1;
+
+    while ((match = detailsRegex.exec(content)) !== null) {
+      episodes.push({
+        number: episodeNum,
+        title: match[1].trim(),
+        content: match[2].trim()
+      });
+      episodeNum++;
+    }
+
+    return episodes;
+  };
+
+  // Toggle episode expansion
+  const toggleEpisode = (messageKey, episodeNum) => {
+    const key = `${messageKey}-${episodeNum}`;
+    setExpandedEpisodes(prev => ({
+      ...prev,
+      [key]: !prev[key]
+    }));
   };
 
   const handleUserConfirmation = async (regenerate) => {
@@ -579,47 +611,116 @@ const ChatInterface = () => {
                       fontSize: 14,
                       lineHeight: 1.6
                     }}>
-                      <div style={{ whiteSpace: 'pre-wrap' }}>{item.content}</div>
-
-                      {/* 音频附件卡片 */}
-                      {item.audioInfo && item.audioInfo.audio && (
-                        <div style={{
-                          marginTop: 12,
-                          padding: 12,
-                          background: 'rgba(255,255,255,0.9)',
-                          borderRadius: 8,
-                          border: '1px solid rgba(0,0,0,0.1)'
-                        }}>
-                          <div style={{ marginBottom: 8, color: '#333', fontWeight: 500, display: 'flex', alignItems: 'center' }}>
-                            <SoundOutlined style={{ marginRight: 6, color: '#52c41a' }} />
-                            播客生成完成
-                          </div>
-                          <audio
-                            controls
-                            style={{ width: '100%', height: 32, marginBottom: 8 }}
-                            src={apiUrl(`/api/stream-audio?path=${encodeURIComponent(item.audioInfo.audio)}`)}
-                          />
-                          <Space size="small">
-                            <Button
-                              type="primary"
-                              ghost={item.type === 'user'}
-                              size="small"
-                              icon={<DownloadOutlined />}
-                              onClick={() => downloadAudio(item.audioInfo.audio)}
-                            >
-                              下载
-                            </Button>
-                            <Button
-                              size="small"
-                              icon={<FileTextOutlined />}
-                              onClick={() => window.open(`/api/view-script?path=${encodeURIComponent(item.audioInfo.script)}`, '_blank')}
-                            >
-                              脚本
-                            </Button>
-                          </Space>
-                        </div>
-                      )}
+                      {(() => {
+                        // Check if this is a bedtime story with episodes
+                        const episodes = parseEpisodes(item.content);
+                        if (episodes.length > 0) {
+                          // Render collapsible episodes
+                          return (
+                            <div>
+                              {episodes.map((episode) => {
+                                const episodeKey = `${item.key}-${episode.number}`;
+                                const isExpanded = expandedEpisodes[episodeKey] || false;
+                                return (
+                                  <div
+                                    key={episodeKey}
+                                    style={{
+                                      marginBottom: 12,
+                                      border: '1px solid #e0e0e0',
+                                      borderRadius: 8,
+                                      overflow: 'hidden',
+                                      backgroundColor: '#fff'
+                                    }}
+                                  >
+                                    {/* Episode Header */}
+                                    <div
+                                      onClick={() => toggleEpisode(item.key, episode.number)}
+                                      style={{
+                                        padding: '10px 12px',
+                                        cursor: 'pointer',
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        gap: 8,
+                                        backgroundColor: '#fafafa',
+                                        transition: 'background-color 0.2s',
+                                        userSelect: 'none'
+                                      }}
+                                      onMouseEnter={(e) => e.currentTarget.style.backgroundColor = '#f0f0f0'}
+                                      onMouseLeave={(e) => e.currentTarget.style.backgroundColor = '#fafafa'}
+                                    >
+                                      {isExpanded ? (
+                                        <DownOutlined style={{ fontSize: 12, color: '#1890ff' }} />
+                                      ) : (
+                                        <RightOutlined style={{ fontSize: 12, color: '#666' }} />
+                                      )}
+                                      <span style={{ fontWeight: 500, color: '#333' }}>
+                                        {episode.title}
+                                      </span>
+                                    </div>
+                                    {/* Episode Content */}
+                                    {isExpanded && (
+                                      <div
+                                        style={{
+                                          padding: '12px',
+                                          whiteSpace: 'pre-wrap',
+                                          color: '#333',
+                                          lineHeight: 1.8,
+                                          borderTop: '1px solid #e0e0e0'
+                                        }}
+                                      >
+                                        {episode.content}
+                                      </div>
+                                    )}
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          );
+                        } else {
+                          // Regular message content
+                          return <div style={{ whiteSpace: 'pre-wrap' }}>{item.content}</div>;
+                        }
+                      })()}
                     </div>
+
+                    {/* 音频附件卡片 */}
+                    {item.audioInfo && item.audioInfo.audio && (
+                      <div style={{
+                        marginTop: 12,
+                        padding: 12,
+                        background: 'rgba(255,255,255,0.9)',
+                        borderRadius: 8,
+                        border: '1px solid rgba(0,0,0,0.1)'
+                      }}>
+                        <div style={{ marginBottom: 8, color: '#333', fontWeight: 500, display: 'flex', alignItems: 'center' }}>
+                          <SoundOutlined style={{ marginRight: 6, color: '#52c41a' }} />
+                          播客生成完成
+                        </div>
+                        <audio
+                          controls
+                          style={{ width: '100%', height: 32, marginBottom: 8 }}
+                          src={apiUrl(`/api/stream-audio?path=${encodeURIComponent(item.audioInfo.audio)}`)}
+                        />
+                        <Space size="small">
+                          <Button
+                            type="primary"
+                            ghost={item.type === 'user'}
+                            size="small"
+                            icon={<DownloadOutlined />}
+                            onClick={() => downloadAudio(item.audioInfo.audio)}
+                          >
+                            下载
+                          </Button>
+                          <Button
+                            size="small"
+                            icon={<FileTextOutlined />}
+                            onClick={() => window.open(`/api/view-script?path=${encodeURIComponent(item.audioInfo.script)}`, '_blank')}
+                          >
+                            脚本
+                          </Button>
+                        </Space>
+                      </div>
+                    )}
                   </div>
                 </div>
               </List.Item>
@@ -713,7 +814,7 @@ const ChatInterface = () => {
           </div>
         </div>
       </div>
-    </div>
+    </div >
   );
 };
 

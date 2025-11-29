@@ -155,43 +155,113 @@ class ToolService:
             
             script_text = ""
             print(f"开始流式生成{agent_type}内容")
-            for tok in gen:
-                if tok:
-                    script_text += tok
-                    yield self._create_token_event(tok, session_id)
+            script_text = ""
+            print(f"开始流式生成{agent_type}内容")
+            for item in gen:
+                if isinstance(item, dict):
+                    # Structured event (e.g. from BedtimeAgent)
+                    msg_type = item.get("type")
+                    text = item.get("text", "")
+                    
+                    if msg_type == "status":
+                        yield self._create_status_event(text, session_id)
+                    elif msg_type == "content":
+                        # Use script_text if provided (clean text), otherwise use text (display text)
+                        clean_text = item.get("script_text", text)
+                        if clean_text:
+                            script_text += clean_text
+                        
+                        # Send display text to frontend
+                        if text:
+                            yield self._create_token_event(text, session_id)
+                    elif msg_type == "save_episode":
+                        # Save individual episode
+                        try:
+                            episode_title = item.get("title", f"{topic} - Episode")
+                            episode_content = item.get("content", "")
+                            episode_topic = item.get("topic", topic)
+                            
+                            if episode_content:
+                                script_manager.save_script(
+                                    script_type=agent_type,
+                                    topic=episode_topic,  # Use episode_topic instead of episode_title
+                                    script_content=episode_content,
+                                    script_path=None,
+                                    language=language
+                                )
+                                print(f"✅ [ToolService] Saved episode: {episode_topic}")
+                        except Exception as e:
+                            print(f"❌ [ToolService] Failed to save episode: {e}")
+                            
+                else:
+                    # Legacy string event (e.g. from other agents)
+                    tok = item
+                    if tok:
+                        script_text += tok
+                        yield self._create_token_event(tok, session_id)
             
-            # 后续处理
-            async for event in self._process_generated_script(script_text, filename_prefix, topic, language, session_id):
-                yield event
+            # 后续处理 - 对于bedtime类型，跳过完整脚本保存，因为每集已单独保存
+            if agent_type != "bedtime":
+                async for event in self._process_generated_script(script_text, filename_prefix, topic, language, session_id):
+                    yield event
+            else:
+                # For bedtime stories, just send a completion event
+                yield self._create_event("result", {"audio": None, "script": None})
 
         except Exception as e:
             yield self._create_error_event(f"{agent_type}播客生成失败: {str(e)}")
 
     async def _process_generated_script(self, script_text: str, podcast_type: str, topic: str, language: str, session_id: str):
         """处理生成的脚本：查重、保存、返回结果"""
-        
-        # 保存脚本到文件
         ts = time.strftime("%Y%m%d_%H%M%S")
         out_dir = os.path.join("data", "output", "text")
         os.makedirs(out_dir, exist_ok=True)
         script_filename = f"{ts}_{podcast_type}_broadcast_script.txt"
         script_path = os.path.join(out_dir, script_filename)
-        
-        # 检测相似度
+
+        allowed_check_types = {"jokes", "science"}
+        should_check = podcast_type in allowed_check_types
+
+        if not should_check:
+            with open(script_path, "w", encoding="utf-8") as f:
+                f.write(script_text.strip())
+            script_abs_path = os.path.abspath(script_path)
+
+            await asyncio.to_thread(
+                store_script_to_vector_db,
+                script_text=script_text.strip(),
+                podcast_type=podcast_type,
+                topic=topic,
+                script_path=script_abs_path
+            )
+
+            try:
+                script_manager.save_script(
+                    script_type=podcast_type,
+                    topic=topic or f"{podcast_type}播客",
+                    script_content=script_text.strip(),
+                    script_path=script_abs_path,
+                    language=language
+                )
+            except Exception as e:
+                print(f"⚠️ 保存脚本到数据库失败: {e}")
+
+            yield self._create_event("result", {"audio": None, "script": script_abs_path})
+            return
+
         yield self._create_status_event("正在检测内容相似度...", session_id)
-        
+
         similarity_result = await asyncio.to_thread(
             check_similarity,
             script_text=script_text.strip(),
             podcast_type=podcast_type,
             similarity_threshold=0.8
         )
-        
+
         if similarity_result["has_similar"]:
-            # 存在相似内容
             similar_count = similarity_result["similar_count"]
             most_similar = similarity_result["most_similar"]
-            
+
             similarity_data = {
                 "has_similar": True,
                 "similar_count": similar_count,
@@ -210,14 +280,12 @@ class ToolService:
                 ]
             }
             yield self._create_event("similarity_warning", similarity_data)
-            
-            # 保存为 pending
+
             pending_path = script_path.replace(".txt", "_pending.txt")
             with open(pending_path, "w", encoding="utf-8") as f:
                 f.write(script_text.strip())
             script_abs_path = os.path.abspath(pending_path)
-            
-            # 发送等待确认事件
+
             confirm_data = {
                 "script_path": script_abs_path,
                 "script_text": script_text.strip(),
@@ -227,21 +295,17 @@ class ToolService:
                 "similar_scripts": similarity_result["similar_scripts"]
             }
             yield self._create_event("awaiting_confirmation", confirm_data)
-            
-            # 结果事件
+
             yield self._create_event("result", {
-                "audio": None, 
-                "script": script_abs_path, 
+                "audio": None,
+                "script": script_abs_path,
                 "needs_confirmation": True
             })
-            
         else:
-            # 无相似内容，正常保存
             with open(script_path, "w", encoding="utf-8") as f:
                 f.write(script_text.strip())
             script_abs_path = os.path.abspath(script_path)
-            
-            # 存入向量库
+
             await asyncio.to_thread(
                 store_script_to_vector_db,
                 script_text=script_text.strip(),
@@ -249,8 +313,7 @@ class ToolService:
                 topic=topic,
                 script_path=script_abs_path
             )
-            
-            # 存入MySQL
+
             try:
                 script_manager.save_script(
                     script_type=podcast_type,
@@ -261,7 +324,7 @@ class ToolService:
                 )
             except Exception as e:
                 print(f"⚠️ 保存脚本到数据库失败: {e}")
-            
+
             yield self._create_event("result", {"audio": None, "script": script_abs_path})
 
     async def _handle_synthesize_audio(self, args: Dict[str, Any], session_id: str):
