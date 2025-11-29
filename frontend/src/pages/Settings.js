@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
   Card, 
   Form, 
@@ -10,7 +10,6 @@ import {
   Tabs, 
   Divider,
   Space,
-  Upload,
   Row,
   Col,
   
@@ -20,8 +19,7 @@ import {
   DatabaseOutlined, 
   RobotOutlined,
   AudioOutlined,
-  UploadOutlined,
-  CloudUploadOutlined
+  
 } from '@ant-design/icons';
 import axios from 'axios';
 
@@ -134,46 +132,7 @@ const Settings = () => {
     }
   };
 
-  // 导入设置
-  const importSettings = (file) => {
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      try {
-        const settings = JSON.parse(e.target.result);
-        
-        if (settings.database) dbForm.setFieldsValue(settings.database);
-        if (settings.ai) aiForm.setFieldsValue(settings.ai);
-        if (settings.audio) audioForm.setFieldsValue(settings.audio);
-        
-        message.success('设置导入成功');
-      } catch (error) {
-        message.error('设置文件格式错误');
-      }
-    };
-    reader.readAsText(file);
-    return false; // 阻止默认上传行为
-  };
-
-  // 导出设置
-  const exportSettings = () => {
-    const settings = {
-      database: dbForm.getFieldsValue(),
-      ai: aiForm.getFieldsValue(),
-      audio: audioForm.getFieldsValue(),
-    };
-    
-    const dataStr = JSON.stringify(settings, null, 2);
-    const dataUri = 'data:application/json;charset=utf-8,'+ encodeURIComponent(dataStr);
-    
-    const exportFileDefaultName = 'podcast-settings.json';
-    
-    const linkElement = document.createElement('a');
-    linkElement.setAttribute('href', dataUri);
-    linkElement.setAttribute('download', exportFileDefaultName);
-    linkElement.click();
-    
-    message.success('设置导出成功');
-  };
+  
 
   // 初始化
   useEffect(() => {
@@ -240,20 +199,6 @@ const Settings = () => {
     <div>
       <Card 
         title="系统设置" 
-        extra={
-          <Space>
-            <Upload
-              accept=".json"
-              showUploadList={false}
-              beforeUpload={importSettings}
-            >
-              <Button icon={<UploadOutlined />}>导入设置</Button>
-            </Upload>
-            <Button icon={<CloudUploadOutlined />} onClick={exportSettings}>
-              导出设置
-            </Button>
-          </Space>
-        }
       >
         <Tabs defaultActiveKey="1">
           <TabPane tab={<span><DatabaseOutlined />数据库设置</span>} key="1">

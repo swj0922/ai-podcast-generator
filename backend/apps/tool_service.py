@@ -214,7 +214,7 @@ class ToolService:
     async def _process_generated_script(self, script_text: str, podcast_type: str, topic: str, language: str, session_id: str):
         """处理生成的脚本：查重、保存、返回结果"""
         ts = time.strftime("%Y%m%d_%H%M%S")
-        out_dir = os.path.join("data", "output", "text")
+        out_dir = os.path.join("output", "text")
         os.makedirs(out_dir, exist_ok=True)
         script_filename = f"{ts}_{podcast_type}_broadcast_script.txt"
         script_path = os.path.join(out_dir, script_filename)

@@ -6,7 +6,7 @@ API_KEY = os.getenv("BUZZSPROUT_API_KEY")
 PODCAST_ID = os.getenv("BUZZSPROUT_PODCAST_ID")
 BASE_URL = f"https://www.buzzsprout.com/api/{PODCAST_ID}" if PODCAST_ID else ""
 
-def upload_episode_to_buzzsprout(title, audio_file_path=os.path.join('data','output','audio','merged_broadcast.mp3')):
+def upload_episode_to_buzzsprout(title, audio_file_path=os.path.join('output','audio','merged_broadcast.mp3')):
     if not API_KEY or not PODCAST_ID:
         return None
     url = f"{BASE_URL}/episodes.json"

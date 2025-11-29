@@ -29,7 +29,7 @@ class PodcastPipeline:
         # 获取模型名称
         self.model_name = os.getenv("MODEL_NAME", "gemini-2.5-flash")
             
-        self.output_dir = os.path.join("data", "output")
+        self.output_dir = "output"
 
         # 创建输出目录
         os.makedirs(self.output_dir, exist_ok=True)

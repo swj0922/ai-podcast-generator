@@ -53,14 +53,14 @@ def main():
     print(f"✅ 工作目录：{project_root}")
     
     # 启动API服务器
-    api_module = "backend.apps.api"
+    api_module = "backend.api.main"
     print(f"🚀 启动API服务器：{api_module}")
     print("-"*60)
     print("API文档地址：http://localhost:5000/docs")
     print("健康检查：http://localhost:5000/health")
     print("-"*60)
 
-    # 限制热重载监听目录，避免监听到data/output等大文件目录
+    # 限制热重载监听目录，避免监听到output等大文件目录
     reload_dirs = [
         os.path.join(project_root, "backend")
     ]
@@ -84,7 +84,7 @@ def main():
                 cmd.extend(["--reload-dir", directory])
         subprocess.run(cmd)
     except KeyboardInterrupt:
-        print("\n👋 服务器已停止")
+        print("\\n👋 服务器已停止")
     except Exception as e:
         print(f"❌ 启动失败：{e}")
 

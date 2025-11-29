@@ -453,7 +453,7 @@ def text_to_speech(text, voice_name=None, output_filename=None, model=None):
                 pass
         raise
 
-def text_file_to_speech(text_file_path, voice_name='Cherry', output_dir=os.path.join('data','output','audio')):
+def text_file_to_speech(text_file_path, voice_name='Cherry', output_dir=os.path.join('output','audio')):
     if not os.path.exists(output_dir):
         os.makedirs(output_dir)
     ts = time.strftime("%Y%m%d_%H%M%S")
@@ -473,7 +473,7 @@ def merge_audio_files(audio_files, output_filename):
     except Exception as e:
         raise e
 
-def text_to_final_audio(text, voice_name=None, output_dir=os.path.join('data','output','audio')):
+def text_to_final_audio(text, voice_name=None, output_dir=os.path.join('output','audio')):
     from backend.audio.pcmtomp3 import pcm_to_wav
     from backend.core.settings_manager import settings_manager
     if not os.path.exists(output_dir):
@@ -503,7 +503,7 @@ def text_to_final_audio(text, voice_name=None, output_dir=os.path.join('data','o
     except Exception:
         return pcm_file
 
-def process_broadcast_to_speech(broadcast_file_path, output_dir=os.path.join('data','output','audio')):
+def process_broadcast_to_speech(broadcast_file_path, output_dir=os.path.join('output','audio')):
     """
     处理播客脚本，将其转换为语音
     会自动从配置中读取男生和女生的音色设置
