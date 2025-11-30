@@ -4,15 +4,72 @@ import time
 import asyncio
 from typing import Dict, Any, AsyncGenerator, Optional
 
-from backend.apps.pipeline import PodcastPipeline
-from backend.core.hot_topic import get_hot_topic
-from backend.integrations.upload import upload_episode_to_buzzsprout
-from backend.db.script_manager import script_manager
+from backend.agents.news.pipeline import PodcastPipeline
+from backend.integrations.toutiao import get_hot_topic
+from backend.integrations.buzzsprout import upload_episode_to_buzzsprout
+from backend.repositories.script_repository import script_manager
 from backend.core.settings_manager import settings_manager
 from backend.core.utils import select_voice_name
 from backend.agents.similarity_checker import check_similarity, store_script_to_vector_db
 from backend.agents.base import get_agent_and_voice
-from backend.db.model_manager import model_manager
+from backend.models.model_manager import model_manager
+
+get_hot_topic_declaration = {
+    "name": "get_hot_topic",
+    "description": "获取热搜版的热点话题",
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "num": {
+                "type": "integer",
+                "description": "需要获取多少个热点话题",
+            },
+        },
+        "required": ["num"],
+    },
+}
+
+generate_podcast_declaration = {
+    "name": "generate_podcast",
+    "description": "用于生成播客文本，涉及的播客类型有：新闻，笑话，睡前格式，科普",
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "topic": {"type": "string", "description": "文本主题"},
+            "language": {"type": "string", "enum": ["english", "chinese"], "description": "播客语言", "default": "chinese"}
+        },
+        "required": ["language"]
+    }
+}
+
+synthesize_audio_declaration = {
+    "name": "synthesize_audio",
+    "description": "将播客脚本合成为音频",
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "script_text": {"type": "string", "description": "要合成为音频的播客脚本内容"}
+        },
+        "required": ["script_text"]
+    }
+}
+
+upload_voice_declaration = {
+    "name": "upload_voice",
+    "description": "将生成好的播客上传到播客平台",
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "title": {
+                "type": "string",
+                "description": "播客的标题",
+            }
+        },
+        "required": ["title"],
+    },
+}
+
+tools = [get_hot_topic_declaration, upload_voice_declaration, generate_podcast_declaration, synthesize_audio_declaration]
 
 class ToolService:
     """工具服务，封装API中使用的各种工具逻辑"""
@@ -329,7 +386,7 @@ class ToolService:
 
     async def _handle_synthesize_audio(self, args: Dict[str, Any], session_id: str):
         try:
-            from backend.tts.voice import text_to_final_audio
+            from backend.services.tts_service import text_to_final_audio
             
             podcast_type = args.get("type")
             voice_name_arg = args.get("voice_name")

@@ -1,0 +1,211 @@
+"""
+模型管理模块
+用于统一管理不同系列的模型（Gemini、Doubao和Qwen）
+"""
+
+import os
+import sys
+from abc import ABC, abstractmethod
+from typing import Dict, Any, Optional, List
+from dotenv import load_dotenv
+
+# 加载环境变量
+load_dotenv()
+
+class BaseModel(ABC):
+    """模型基类，定义所有模型必须实现的接口"""
+    
+    def __init__(self, api_key: str, model_name: str):
+        self.api_key = api_key
+        self.model_name = model_name
+        self.client = None
+        self._initialize_client()
+    
+    @abstractmethod
+    def _initialize_client(self):
+        """初始化模型客户端"""
+        pass
+    
+    @abstractmethod
+    def stream_generate_with_tools(self, contents: List[Dict], tools: List[Dict], **kwargs):
+        pass
+
+    @abstractmethod
+    def stream_generate_content(self, prompt: str, **kwargs):
+        pass
+
+class BaseOpenAIModel(BaseModel):
+    """基于OpenAI兼容接口的模型基类"""
+
+    def stream_generate_content(self, prompt: str, temperature: float = 0.7, max_tokens: int = 32000):
+        try:
+            response = self.client.chat.completions.create(
+                model=self.model_name,
+                messages=[
+                    {"role": "user", "content": prompt}
+                ],
+                temperature=temperature,
+                max_tokens=max_tokens,
+                stream=True
+            )
+            for chunk in response:
+                try:
+                    choice = chunk.choices[0]
+                    delta = getattr(choice, "delta", None) or choice.get("delta")
+                    if delta:
+                        if (hasattr(delta, "content") and delta.content) or (isinstance(delta, dict) and delta.get("content")):
+                            text = delta.content if hasattr(delta, "content") else delta.get("content")
+                            if text:
+                                yield text
+                except Exception:
+                    continue
+        except Exception as e:
+            print(f"ERROR in stream_generate_content: {e}")
+            yield ""
+    
+    def stream_generate_with_tools(self, contents: List[Dict], tools: List[Dict], temperature: float = 0.7, max_tokens: int = 32000):
+        try:
+            messages = []
+            for content in contents:
+                role = content.get("role", "user")
+                # Qwen strict role check
+                if role not in ["system", "user", "assistant", "tool"]:
+                    role = "user"
+                text = content.get("text", "")
+                messages.append({"role": role, "content": text})
+            
+            openai_tools = []
+            for tool in tools:
+                openai_tools.append({"type": "function", "function": tool})
+            
+            response = self.client.chat.completions.create(
+                model=self.model_name,
+                messages=messages,
+                tools=openai_tools,
+                tool_choice="auto",
+                temperature=temperature,
+                max_tokens=max_tokens,
+                stream=True
+            )
+            for chunk in response:
+                try:
+                    choice = chunk.choices[0]
+                    delta = getattr(choice, "delta", None) or choice.get("delta")
+                    if delta:
+                        # content tokens
+                        if (hasattr(delta, "content") and delta.content) or (isinstance(delta, dict) and delta.get("content")):
+                            text = delta.content if hasattr(delta, "content") else delta.get("content")
+                            yield {"type": "token", "text": text}
+                        # tool call streaming
+                        tool_calls = getattr(delta, "tool_calls", None) or (delta.get("tool_calls") if isinstance(delta, dict) else None)
+                        if tool_calls:
+                            for tc in tool_calls:
+                                fn = getattr(tc, "function", None) or tc.get("function")
+                                name = getattr(fn, "name", None) if fn else (fn.get("name") if isinstance(fn, dict) else None)
+                                args = getattr(fn, "arguments", None) if fn else (fn.get("arguments") if isinstance(fn, dict) else None)
+                                if args or name:
+                                    yield {"type": "tool_delta", "name": name, "arguments": args or ""}
+                    # finish reason
+                    finish = getattr(choice, "finish_reason", None) or choice.get("finish_reason")
+                    if finish:
+                        yield {"type": "finish", "reason": finish}
+                except Exception:
+                    continue
+        except Exception as e:
+            yield {"type": "error", "error": str(e)}
+
+class GeminiModel(BaseOpenAIModel):
+    """Gemini模型实现，使用OpenAI兼容格式"""
+    
+    def _initialize_client(self):
+        """初始化Gemini客户端"""
+        try:
+            import openai
+            self.client = openai.OpenAI(
+                api_key=self.api_key,
+                base_url="https://generativelanguage.googleapis.com/v1beta/openai/"
+            )
+        except ImportError:
+            raise ImportError("未安装openai库，请运行 pip install openai")
+
+class DoubaoModel(BaseOpenAIModel):
+    """Doubao模型实现，使用OpenAI兼容格式"""
+    
+    def _initialize_client(self):
+        """初始化Doubao客户端"""
+        try:
+            import openai
+            self.client = openai.OpenAI(
+                api_key=self.api_key,
+                base_url="https://ark.cn-beijing.volces.com/api/v3"
+            )
+        except ImportError:
+            raise ImportError("未安装openai库，请运行 pip install openai")
+
+class QwenModel(BaseOpenAIModel):
+    """通义千问模型实现，使用OpenAI兼容格式"""
+    
+    def _initialize_client(self):
+        """初始化通义千问客户端"""
+        try:
+            import openai
+            self.client = openai.OpenAI(
+                api_key=self.api_key,
+                base_url="https://dashscope.aliyuncs.com/compatible-mode/v1"  
+            )
+        except ImportError:
+            raise ImportError("未安装openai库，请运行 pip install openai")
+        except Exception as e:
+            raise RuntimeError(f"初始化通义千问客户端失败: {e}")
+
+class ModelManager:
+    """模型管理器，负责创建和管理不同类型的模型"""
+    
+    def __init__(self):
+        self._load_api_keys()
+    
+    def _load_api_keys(self):
+        """加载API密钥"""
+        self.api_keys = {
+            "gemini": os.getenv("GEMINI_API_KEY"),
+            "doubao": os.getenv("DOUBAO_API_KEY"),
+            "qwen": os.getenv("DASHSCOPE_API_KEY")
+        }
+    
+    def get_model(self, model_name: str) -> BaseModel:
+        """根据模型名称获取模型实例"""
+        # 根据模型名称识别模型类型
+        model_type = self._identify_model_type(model_name)
+        
+        # 获取对应的API密钥
+        api_key = self.api_keys.get(model_type)
+        if not api_key:
+            raise ValueError(f"未找到{model_type}的API密钥")
+        
+        # 创建模型实例
+        if model_type == "gemini":
+            model = GeminiModel(api_key, model_name)
+        elif model_type == "doubao":
+            model = DoubaoModel(api_key, model_name)
+        elif model_type == "qwen":
+            model = QwenModel(api_key, model_name)
+        else:
+            raise ValueError(f"不支持的模型类型 {model_type}")
+
+        return model
+    
+    def _identify_model_type(self, model_name: str) -> str:
+        """根据模型名称识别模型类型"""
+        model_name_lower = model_name.lower()
+        
+        if "gemini" in model_name_lower:
+            return "gemini"
+        elif "doubao" in model_name_lower or "ep-" in model_name_lower:
+            return "doubao"
+        elif "qwen" in model_name_lower:
+            return "qwen"
+        else:
+            raise ValueError(f"无法识别模型类型，模型名称 {model_name} 中不包含已知模型标识 (gemini, qwen, doubao)")
+
+# 创建全局模型管理器实例
+model_manager = ModelManager()

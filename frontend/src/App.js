@@ -18,7 +18,6 @@ import ChatInterface from './pages/ChatInterface';
 import AudioSynthesis from './pages/AudioSynthesis';
 import Settings from './pages/Settings';
 import ScriptManagement from './pages/ScriptManagement';
-import './App.css';
 
 const { Header, Sider, Content } = Layout;
 

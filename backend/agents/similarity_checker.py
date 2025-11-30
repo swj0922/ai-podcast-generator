@@ -6,7 +6,7 @@
 """
 
 from typing import Dict, List, Optional
-from backend.db.vector_store_manager import vector_store_manager
+from backend.repositories.vector_store_manager import vector_store_manager
 
 
 def check_similarity(
@@ -134,4 +134,3 @@ def store_script_to_vector_db(
         import traceback
         traceback.print_exc()
         return ""
-

@@ -199,5 +199,3 @@ class JobRepository(BaseRepository):
             return False
 
 
-# 为了向后兼容,保留旧的类名作为别名
-JobManager = JobRepository

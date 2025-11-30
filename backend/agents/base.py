@@ -1,7 +1,7 @@
 import os
 import time
-from backend.db.model_manager import model_manager
-from backend.db.vector_store_manager import vector_store_manager
+from backend.models.model_manager import model_manager
+from backend.repositories.vector_store_manager import vector_store_manager
 
 class PodcastAgent:
     def __init__(self, model_name: str):
@@ -23,7 +23,7 @@ def get_agent_and_voice(chosen_type: str, model_name: str):
         from backend.agents.jokes_agent import JokesAgent
         return JokesAgent(model_name), "Cherry", "jokes"
     elif chosen_type == "bedtime":
-        from backend.agents.bedtime_agent import BedtimeAgent
+        from backend.agents.bedtime.agent import BedtimeAgent
         return BedtimeAgent(model_name), "Cherry", "bedtime"
     else:
         from backend.agents.science_agent import ScienceAgent

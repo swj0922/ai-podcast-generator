@@ -1,0 +1,98 @@
+.sidebar {
+  width: 280px;
+  border-right: 1px solid #f0f0f0;
+  display: flex;
+  flex-direction: column;
+  background: #fafafa;
+}
+
+.header {
+  padding: 16px;
+  border-bottom: 1px solid #f0f0f0;
+}
+
+.newChatBtn {
+  border-radius: 6px;
+  height: 40px;
+}
+
+.historyHeader {
+  padding: 12px 16px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+  color: #888;
+}
+
+.historyList {
+  flex: 1;
+  overflow-y: auto;
+}
+
+.historyItem {
+  padding: 12px 16px;
+  cursor: pointer;
+  background: transparent;
+  border-left: 3px solid transparent;
+  transition: all 0.2s;
+  position: relative;
+}
+
+.historyItemActive {
+  background: #e6f7ff;
+  border-left: 3px solid #1890ff;
+}
+
+.historyItemContent {
+  display: flex;
+  align-items: flex-start;
+}
+
+.checkbox {
+  margin-top: 4px;
+  margin-right: 8px;
+}
+
+.itemText {
+  flex: 1;
+  min-width: 0;
+}
+
+.itemTitle {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 14px;
+}
+
+.itemMeta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.itemDate {
+  font-size: 12px;
+}
+
+.itemTag {
+  margin-right: 0;
+  font-size: 10px;
+}
+
+.deleteBtn {
+  position: absolute;
+  right: 8px;
+  top: 12px;
+  display: none;
+}
+
+.historyItem:hover .deleteBtn {
+  display: block;
+}
+
+.pagination {
+  padding: 12px;
+  border-top: 1px solid #f0f0f0;
+  text-align: center;
+}

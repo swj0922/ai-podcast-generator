@@ -1,0 +1,45 @@
+.container {
+    padding: 24px;
+    background: #fff;
+    border-top: 1px solid #f0f0f0;
+}
+
+.inputBox {
+    border: 1px solid #d9d9d9;
+    border-radius: 8px;
+    padding: 4px 4px 4px 12px;
+    background: #fff;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.02);
+    transition: all 0.3s;
+}
+
+.typeSelector {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 8px 0 0;
+}
+
+.textArea {
+    resize: none;
+    margin-bottom: 4px;
+}
+
+.buttonContainer {
+    display: flex;
+    justify-content: flex-end;
+    padding: 0 8px 8px 0;
+}
+
+.sendButton {
+    border-radius: 6px;
+}
+
+.disclaimer {
+    text-align: center;
+    margin-top: 12px;
+}
+
+.disclaimerText {
+    font-size: 12px;
+}

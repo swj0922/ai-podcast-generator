@@ -99,5 +99,3 @@ class ModelUsageRepository(BaseRepository):
             # 不抛出异常,避免影响主要功能
 
 
-# 为了向后兼容,保留旧的类名作为别名
-ModelUsageTracker = ModelUsageRepository

@@ -17,8 +17,8 @@ project_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(o
 if project_root not in sys.path:
     sys.path.insert(0, project_root)
 
-from backend.apps.chat import chat_memory, tools
-from backend.db.model_manager import model_manager
+from backend.services.tool_service import tools
+from backend.models.model_manager import model_manager
 from backend.repositories.chat_history_repository import ChatHistoryRepository
 from backend.repositories.model_usage_repository import ModelUsageRepository
 from backend.core.settings_manager import settings_manager
@@ -32,6 +32,22 @@ MODEL_NAME = os.getenv("MODEL_NAME", "gemini-2.5-flash")
 
 router = APIRouter(prefix="/api/chat")
 
+
+class ChatMemory:
+    def __init__(self):
+        self.conversation_history = []
+    def add_message(self, role, text):
+        self.conversation_history.append({"role": role, "text": text})
+    def get_conversation_history(self):
+        return self.conversation_history
+    def clear_history(self):
+        self.conversation_history = []
+    def get_last_exchange(self):
+        if len(self.conversation_history) >= 2:
+            return self.conversation_history[-2:]
+        return self.conversation_history
+
+chat_memory = ChatMemory()
 
 @router.get("/stream")
 async def chat_stream(message: str, type: str, session_id: Optional[str] = None, chat_id: Optional[int] = None):
@@ -97,7 +113,7 @@ async def chat_stream(message: str, type: str, session_id: Optional[str] = None,
             model_name_for_tracking = ai_settings_local.get("model") or MODEL_NAME
             
             # 发送初始连接确认事件
-            yield "data: " + json.dumps({"type": "status", "text": "连接已建立,正在处理您的请求..."}) + "\\n\\n"
+            yield "data: " + json.dumps({"type": "status", "text": "连接已建立,正在处理您的请求..."}) + "\n\n"
             
             full = ""
             tool_name = None
@@ -128,18 +144,18 @@ async def chat_stream(message: str, type: str, session_id: Optional[str] = None,
                             text = ev.get("text")
                             full += text
                             event_data = json.dumps({"type": "token", "text": text, "session_id": sid})
-                            yield f"data: {event_data}\\n\\n"
+                            yield f"data: {event_data}\n\n"
                         elif ev.get("type") == "tool_delta":
                             if not sent_start_status:
                                 sent_start_status = True
-                                yield f"data: {json.dumps({'type': 'status', 'text': '正在处理您的请求...', 'session_id': sid})}\\n\\n"
+                                yield f"data: {json.dumps({'type': 'status', 'text': '正在处理您的请求...', 'session_id': sid})}\n\n"
                             if ev.get("name"):
                                 tool_name = ev.get("name")
                             if ev.get("arguments"):
                                 tool_args_buf += ev.get("arguments")
                     elif isinstance(ev, str):
                         full += ev
-                        yield f"data: {json.dumps({'type': 'token', 'text': ev, 'session_id': sid})}\\n\\n"
+                        yield f"data: {json.dumps({'type': 'token', 'text': ev, 'session_id': sid})}\n\n"
                 
                 # 如果发生了工具调用
                 if tool_call_occurred:
@@ -175,7 +191,7 @@ async def chat_stream(message: str, type: str, session_id: Optional[str] = None,
                         full = tool_result_text
                         chat_memory.add_message("assistant", tool_result_text)
                     
-                    yield f"data: {json.dumps({'type': 'tool_done', 'session_id': sid})}\\n\\n"
+                    yield f"data: {json.dumps({'type': 'tool_done', 'session_id': sid})}\n\n"
                     stream_ended = True
                 else:
                     if not stream_ended:
@@ -207,7 +223,7 @@ async def chat_stream(message: str, type: str, session_id: Optional[str] = None,
                     )
                     chat_id_ref[0] = saved_chat_id
                     
-                    yield f"data: {json.dumps({'type': 'chat_id', 'chat_id': saved_chat_id, 'session_id': sid})}\\n\\n"
+                    yield f"data: {json.dumps({'type': 'chat_id', 'chat_id': saved_chat_id, 'session_id': sid})}\n\n"
                 except Exception as save_error:
                     print(f"❌ [CHAT_STREAM] 保存聊天记录失败: {save_error}")
                 
@@ -239,12 +255,12 @@ async def chat_stream(message: str, type: str, session_id: Optional[str] = None,
                 except Exception as usage_error:
                     print(f"❌ [CHAT_STREAM] 记录模型使用情况失败: {usage_error}")
                 
-                yield f"data: {json.dumps({'type': 'done', 'session_id': sid})}\\n\\n"
+                yield f"data: {json.dumps({'type': 'done', 'session_id': sid})}\n\n"
             except Exception as e:
                 print(f"❌ [CHAT_STREAM] 流式生成过程中出错: {e}")
                 import traceback
                 traceback.print_exc()
-                yield f"data: {json.dumps({'type': 'error', 'error': str(e)})}\\n\\n"
+                yield f"data: {json.dumps({'type': 'error', 'error': str(e)})}\n\n"
         
         return StreamingResponse(
             event_iter(),

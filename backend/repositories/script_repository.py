@@ -226,22 +226,5 @@ class ScriptRepository(BaseRepository):
             raise
 
 
-# 为了向后兼容,保留旧的类名和单例模式
-ScriptManager = ScriptRepository
-
-_script_manager_instance = None
-
-def _get_script_manager():
-    global _script_manager_instance
-    if _script_manager_instance is None:
-        _script_manager_instance = ScriptRepository()
-    return _script_manager_instance
-
-class ScriptManagerProxy:
-    def __getattr__(self, name):
-        return getattr(_get_script_manager(), name)
-    
-    def __repr__(self):
-        return "<ScriptManagerProxy>"
-
-script_manager = ScriptManagerProxy()
+# 创建单例实例供外部使用
+script_manager = ScriptRepository()

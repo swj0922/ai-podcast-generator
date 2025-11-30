@@ -349,5 +349,3 @@ class ChatHistoryRepository(BaseRepository):
             return "general"
 
 
-# 为了向后兼容,保留旧的类名作为别名
-ChatHistoryManager = ChatHistoryRepository

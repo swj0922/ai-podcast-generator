@@ -62,12 +62,9 @@ yarn-error.log*
 
 # Database
 *.db
-*.sqlite3
-
 
 # Data files
 data/
-backend/apps/data/
 output/
 
 # Temporary files
