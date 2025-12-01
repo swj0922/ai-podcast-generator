@@ -59,7 +59,8 @@ const Settings = () => {
         api_key: values.apiKey || '',
         temperature: values.temperature || 0.7,
         max_tokens: values.maxTokens || 1000,
-        base_url: values.baseUrl || ''
+        top_p: values.topP !== undefined ? values.topP : 1,
+        frequency_penalty: values.frequencyPenalty !== undefined ? values.frequencyPenalty : 0
       };
       await axios.post('/api/settings/ai', payload);
       message.success('AI设置保存成功');
@@ -168,7 +169,8 @@ const Settings = () => {
           apiKey: ai.api_key,
           temperature: ai.temperature,
           maxTokens: ai.max_tokens,
-          baseUrl: ai.base_url
+          topP: ai.top_p !== undefined ? ai.top_p : 1,
+          frequencyPenalty: ai.frequency_penalty !== undefined ? ai.frequency_penalty : 0
         });
         
         // 设置音频配置
@@ -347,16 +349,6 @@ const Settings = () => {
               <Row gutter={16}>
                 <Col span={12}>
                   <Form.Item
-                    name="baseUrl"
-                    label="API基础URL（可选）"
-                  >
-                    <Input placeholder="例如: https://api.openai.com/v1" />
-                  </Form.Item>
-                </Col>
-              </Row>
-              <Row gutter={16}>
-                <Col span={12}>
-                  <Form.Item
                     name="temperature"
                     label="创造性（Temperature）"
                     rules={[{ type: 'number', min: 0, max: 1, message: '创造性值应在0-1之间' }]}
@@ -371,6 +363,26 @@ const Settings = () => {
                     rules={[{ type: 'number', min: 100, max: 8000, message: '最大令牌数应在100-8000之间' }]}
                   >
                     <InputNumber min={100} max={8000} style={{ width: '100%' }} placeholder="1000" />
+                  </Form.Item>
+                </Col>
+              </Row>
+              <Row gutter={16}>
+                <Col span={12}>
+                  <Form.Item
+                    name="topP"
+                    label="采样（Top P）"
+                    rules={[{ type: 'number', min: 0, max: 1, message: 'Top P应在0-1之间' }]}
+                  >
+                    <InputNumber min={0} max={1} step={0.1} style={{ width: '100%' }} placeholder="1.0" />
+                  </Form.Item>
+                </Col>
+                <Col span={12}>
+                  <Form.Item
+                    name="frequencyPenalty"
+                    label="重复惩罚（Frequency Penalty）"
+                    rules={[{ type: 'number', min: -2, max: 2, message: '应在-2到2之间' }]}
+                  >
+                    <InputNumber min={-2} max={2} step={0.1} style={{ width: '100%' }} placeholder="0" />
                   </Form.Item>
                 </Col>
               </Row>

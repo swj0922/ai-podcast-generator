@@ -18,7 +18,6 @@ class EpisodeDraft(BaseModel):
     episode_number: int
     title: str
     content: str
-    status: str = "draft"  # draft, review, approved, revise
 
 class StoryState(BaseModel):
     topic: str

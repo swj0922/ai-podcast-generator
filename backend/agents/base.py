@@ -10,7 +10,7 @@ class PodcastAgent:
 
     def stream_broadcast_tokens(self, prompt: str):
         print(f"开始流式生成内容，提示: {prompt}")
-        result = self.model.stream_generate_content(prompt, temperature=0.7)
+        result = self.model.stream_generate_content(prompt)
         print(f"模型流式生成器: {result}")
         for tok in result:
             if tok:
@@ -25,6 +25,9 @@ def get_agent_and_voice(chosen_type: str, model_name: str):
     elif chosen_type == "bedtime":
         from backend.agents.bedtime.agent import BedtimeAgent
         return BedtimeAgent(model_name), "Cherry", "bedtime"
+    elif chosen_type == "news":
+        from backend.agents.news.agent import NewsAgent
+        return NewsAgent(model_name), "News", "news"
     else:
         from backend.agents.science_agent import ScienceAgent
         return ScienceAgent(model_name), "Ethan", "science"

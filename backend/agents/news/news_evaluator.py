@@ -3,17 +3,18 @@ import os
 from typing import List, Dict, Tuple, Any
 from backend.models.model_manager import model_manager
 from backend.agents.news.search import NewsDeepSearch
-from dotenv import load_dotenv
+from backend.core.settings_manager import settings_manager
 
 class NewsEvaluator:
     def __init__(self, model_name="gemini-2.5-flash", tavily_api_key=None):
         """初始化新闻评估Agent"""
-        load_dotenv()
         self.model = model_manager.get_model(model_name)
         self.model_name = model_name
         
         if not tavily_api_key:
-            tavily_api_key = os.getenv("TAVILY_API_KEY")
+            # 从settings_manager获取Tavily API密钥
+            ai_settings = settings_manager.get_ai_settings()
+            tavily_api_key = ai_settings.get("tavily_api_key", "")
             
         self.searcher = NewsDeepSearch(tavily_api_key, model_name)
         print(f"新闻评估Agent已初始化，使用模型：{model_name}")
@@ -100,7 +101,7 @@ class NewsEvaluator:
             print(f"修订文章失败: {e}")
             return current_article
 
-    def run_refinement_loop(self, initial_article: str, topic: str, max_iterations: int = 2, progress_callback=None) -> str:
+    def run_refinement_loop(self, initial_article: str, topic: str, max_iterations: int = 2) -> str:
         """
         运行评估-搜索-修订循环
         """
@@ -109,36 +110,26 @@ class NewsEvaluator:
         for i in range(max_iterations):
             msg = f"评估循环 第 {i+1}/{max_iterations} 轮"
             print(f"\n--- {msg} ---")
-            if progress_callback:
-                progress_callback(msg)
             
             # 1. 评估
-            if progress_callback:
-                progress_callback(f"正在评估文章质量 (第 {i+1} 轮)...")
+            print(f"正在评估文章质量 (第 {i+1} 轮)...")
             satisfied, missing_info = self.evaluate(current_article, topic)
             
             if satisfied:
                 print("评估Agent认为文章已完善，无需补充。")
-                if progress_callback:
-                    progress_callback("文章评估已通过，无需补充。")
                 break
             
             if not missing_info:
                 print("评估Agent未满意但未提供补充项，跳过。")
-                if progress_callback:
-                    progress_callback("评估未提供补充建议，跳过。")
                 break
                 
             print(f"评估Agent认为需要补充以下内容: {missing_info}")
-            if progress_callback:
-                progress_callback(f"发现缺失信息，准备搜索: {', '.join(missing_info[:2])}...")
+            print(f"发现缺失信息，准备搜索: {', '.join(missing_info[:2])}...")
             
             # 2. 搜索补充信息
             all_new_info = []
             for idx, query in enumerate(missing_info):
-                print(f"正在搜索补充信息: {query}")
-                if progress_callback:
-                    progress_callback(f"正在搜索补充信息 ({idx+1}/{len(missing_info)}): {query}")
+                print(f"正在搜索补充信息 ({idx+1}/{len(missing_info)}): {query}")
                 
                 # 使用NewsDeepSearch搜索
                 # 注意：deep_search返回的是一个包含results列表的字典
@@ -148,13 +139,10 @@ class NewsEvaluator:
             
             if not all_new_info:
                 print("未搜索到有效的补充信息，停止循环。")
-                if progress_callback:
-                    progress_callback("未搜索到有效补充信息，停止优化。")
                 break
                 
             # 3. 修订文章
-            if progress_callback:
-                progress_callback("正在根据新信息修订文章...")
+            print("正在根据新信息修订文章...")
             current_article = self.refine(current_article, all_new_info)
             print("文章已修订。")
             

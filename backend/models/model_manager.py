@@ -1,16 +1,17 @@
 """
-模型管理模块
-用于统一管理不同系列的模型（Gemini、Doubao和Qwen）
+模型管理模块，负责创建和管理不同类型的AI模型
 """
-
 import os
 import sys
 from abc import ABC, abstractmethod
-from typing import Dict, Any, Optional, List
-from dotenv import load_dotenv
+from typing import List, Dict
 
-# 加载环境变量
-load_dotenv()
+# 导入settings_manager
+project_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+if project_root not in sys.path:
+    sys.path.insert(0, project_root)
+
+from backend.core.settings_manager import settings_manager
 
 class BaseModel(ABC):
     """模型基类，定义所有模型必须实现的接口"""
@@ -37,15 +38,22 @@ class BaseModel(ABC):
 class BaseOpenAIModel(BaseModel):
     """基于OpenAI兼容接口的模型基类"""
 
-    def stream_generate_content(self, prompt: str, temperature: float = 0.7, max_tokens: int = 32000):
+    def stream_generate_content(self, prompt: str, temperature: float = None, max_tokens: int = None, top_p: float = None, frequency_penalty: float = None):
         try:
+            ai = settings_manager.get_ai_settings()
+            t = ai.get("temperature", 0.7) if temperature is None else temperature
+            mt = ai.get("max_tokens", 8000) if max_tokens is None else max_tokens
+            tp = ai.get("top_p", 1.0) if top_p is None else top_p
+            fp = ai.get("frequency_penalty", 0.0) if frequency_penalty is None else frequency_penalty
             response = self.client.chat.completions.create(
                 model=self.model_name,
                 messages=[
                     {"role": "user", "content": prompt}
                 ],
-                temperature=temperature,
-                max_tokens=max_tokens,
+                temperature=t,
+                top_p=tp,
+                frequency_penalty=fp,
+                max_tokens=mt,
                 stream=True
             )
             for chunk in response:
@@ -63,28 +71,32 @@ class BaseOpenAIModel(BaseModel):
             print(f"ERROR in stream_generate_content: {e}")
             yield ""
     
-    def stream_generate_with_tools(self, contents: List[Dict], tools: List[Dict], temperature: float = 0.7, max_tokens: int = 32000):
+    def stream_generate_with_tools(self, contents: List[Dict], tools: List[Dict], temperature: float = None, max_tokens: int = None, top_p: float = None, frequency_penalty: float = None):
         try:
+            ai = settings_manager.get_ai_settings()
+            t = ai.get("temperature", 0.7) if temperature is None else temperature
+            mt = ai.get("max_tokens", 8000) if max_tokens is None else max_tokens
+            tp = ai.get("top_p", 1.0) if top_p is None else top_p
+            fp = ai.get("frequency_penalty", 0.0) if frequency_penalty is None else frequency_penalty
             messages = []
             for content in contents:
                 role = content.get("role", "user")
-                # Qwen strict role check
                 if role not in ["system", "user", "assistant", "tool"]:
                     role = "user"
                 text = content.get("text", "")
                 messages.append({"role": role, "content": text})
-            
             openai_tools = []
             for tool in tools:
                 openai_tools.append({"type": "function", "function": tool})
-            
             response = self.client.chat.completions.create(
                 model=self.model_name,
                 messages=messages,
                 tools=openai_tools,
                 tool_choice="auto",
-                temperature=temperature,
-                max_tokens=max_tokens,
+                temperature=t,
+                top_p=tp,
+                frequency_penalty=fp,
+                max_tokens=mt,
                 stream=True
             )
             for chunk in response:
@@ -92,11 +104,9 @@ class BaseOpenAIModel(BaseModel):
                     choice = chunk.choices[0]
                     delta = getattr(choice, "delta", None) or choice.get("delta")
                     if delta:
-                        # content tokens
                         if (hasattr(delta, "content") and delta.content) or (isinstance(delta, dict) and delta.get("content")):
                             text = delta.content if hasattr(delta, "content") else delta.get("content")
                             yield {"type": "token", "text": text}
-                        # tool call streaming
                         tool_calls = getattr(delta, "tool_calls", None) or (delta.get("tool_calls") if isinstance(delta, dict) else None)
                         if tool_calls:
                             for tc in tool_calls:
@@ -105,7 +115,6 @@ class BaseOpenAIModel(BaseModel):
                                 args = getattr(fn, "arguments", None) if fn else (fn.get("arguments") if isinstance(fn, dict) else None)
                                 if args or name:
                                     yield {"type": "tool_delta", "name": name, "arguments": args or ""}
-                    # finish reason
                     finish = getattr(choice, "finish_reason", None) or choice.get("finish_reason")
                     if finish:
                         yield {"type": "finish", "reason": finish}
@@ -162,25 +171,28 @@ class ModelManager:
     """模型管理器，负责创建和管理不同类型的模型"""
     
     def __init__(self):
-        self._load_api_keys()
+        # 不再从环境变量加载API密钥，而是从settings_manager获取
+        pass
     
-    def _load_api_keys(self):
-        """加载API密钥"""
-        self.api_keys = {
-            "gemini": os.getenv("GEMINI_API_KEY"),
-            "doubao": os.getenv("DOUBAO_API_KEY"),
-            "qwen": os.getenv("DASHSCOPE_API_KEY")
-        }
-    
-    def get_model(self, model_name: str) -> BaseModel:
-        """根据模型名称获取模型实例"""
+    def get_model(self, model_name: str = None) -> BaseModel:
+        """根据模型名称获取模型实例，如果未提供模型名称则从settings_manager获取"""
+        # 如果未提供模型名称，从settings_manager获取
+        if not model_name:
+            ai_settings = settings_manager.get_ai_settings()
+            model_name = ai_settings.get("model")
+            if not model_name:
+                raise ValueError("未指定模型名称，且settings_manager中未配置默认模型")
+        
         # 根据模型名称识别模型类型
         model_type = self._identify_model_type(model_name)
         
-        # 获取对应的API密钥
-        api_key = self.api_keys.get(model_type)
+        # 从settings_manager获取AI设置和API密钥
+        ai_settings = settings_manager.get_ai_settings()
+        api_key = ai_settings.get("api_key")
+        
+        # 如果settings_manager中没有API密钥，抛出错误而不是从环境变量获取
         if not api_key:
-            raise ValueError(f"未找到{model_type}的API密钥")
+            raise ValueError(f"未找到{model_type}的API密钥，请在设置中配置")
         
         # 创建模型实例
         if model_type == "gemini":

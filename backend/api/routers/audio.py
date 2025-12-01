@@ -168,7 +168,10 @@ async def download_audio(path: str):
 
 @router.get("/view-script")
 async def view_script(path: str):
-    """查看脚本内容"""
+    """
+    音频下载完成后，音频播放器下方有两个按钮："下载"和"脚本"，
+    点击"脚本"按钮后，查看脚本内容
+    """
     if not path or not os.path.exists(path):
         raise HTTPException(status_code=404, detail="脚本文件不存在")
     

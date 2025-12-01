@@ -27,8 +27,9 @@ from backend.core.settings_manager import settings_manager
 chat_history_repo = ChatHistoryRepository()
 usage_tracker = ModelUsageRepository()
 
-# 获取模型名称
-MODEL_NAME = os.getenv("MODEL_NAME", "gemini-2.5-flash")
+# 从settings_manager获取默认模型名称
+ai_settings = settings_manager.get_ai_settings()
+MODEL_NAME = ai_settings.get("model", "gemini-2.5-flash")
 
 router = APIRouter(prefix="/api/chat")
 
@@ -211,8 +212,8 @@ async def chat_stream(message: str, type: str, session_id: Optional[str] = None,
                 
                 # 保存聊天记录
                 try:
-                    title = message[:30] if message else "新对话"
-                    if len(message) > 30:
+                    title = message[:8] if message else "新对话"
+                    if len(message) > 8:
                         title += "..."
                     
                     saved_chat_id = chat_history_repo.create_or_update_chat(
@@ -407,7 +408,10 @@ async def delete_chat_histories(request: Dict[str, Any]):
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"批量删除聊天记录失败: {str(e)}")
 
-
+'''
+当前端应用从不同域名访问这个流式聊天API时，浏览器会先发送OPTIONS请求进行预检，
+这个处理器就是用来响应这些预检请求的，确保跨域请求能够正常进行。
+'''
 @router.options("/stream")
 async def chat_stream_options():
     """处理预检请求"""
@@ -420,3 +424,4 @@ async def chat_stream_options():
             "Access-Control-Allow-Credentials": "true",
         }
     )
+

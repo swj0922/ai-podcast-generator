@@ -4,7 +4,6 @@ from typing import List, Dict
 from tavily import TavilyClient
 import sys
 import os
-from dotenv import load_dotenv
 
 # 导入模型管理器
 from backend.models.model_manager import model_manager
@@ -13,7 +12,6 @@ class NewsDeepSearch:
     def __init__(self, tavily_api_key: str, model_name="gemini-2.5-flash"):
         """初始化搜索客户端"""
         self.tavily_client = TavilyClient(api_key=tavily_api_key)
-        load_dotenv()
         
         # 使用模型管理器获取模型实例
         self.model = model_manager.get_model(model_name)
@@ -52,7 +50,7 @@ class NewsDeepSearch:
         """
         
         try:
-            for token in self.model.stream_generate_content(summarize_prompt, temperature=0.7):
+            for token in self.model.stream_generate_content(summarize_prompt):
                 if token:
                     yield token
         except Exception as e:
@@ -136,37 +134,3 @@ class NewsDeepSearch:
 
         return filename
 
-def main():
-    """主函数"""
-    # 从.env文件加载环境变量
-    load_dotenv()
-    
-    # 从环境变量获取API密钥
-    TAVILY_API_KEY = os.getenv("TAVILY_API_KEY")
-    GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
-    
-    # 检查API密钥是否存在
-    if not TAVILY_API_KEY:
-        print("错误：未找到TAVILY_API_KEY环境变量")
-        sys.exit(1)
-    if not GEMINI_API_KEY:
-        print("错误：未找到GEMINI_API_KEY环境变量")
-        sys.exit(1)
-    
-    # 初始化搜索器
-    searcher = NewsDeepSearch(TAVILY_API_KEY)
-    
-    # 获取用户输入
-    #user_question = "深圳一女子地铁拒安检殴打安检员"
-    user_question = "上海地铁九号线拆除座位"
-    
-    # 执行深度搜索
-    results = searcher.deep_search(user_question)
-    
-    # 保存结果到文件
-    output_file = searcher.save_results_to_file(results)
-    print(f"\n搜索完成！结果已保存到: {output_file}")
-    print(f"共找到 {results['total_results']} 个相关结果")
-
-if __name__ == "__main__":
-    main()

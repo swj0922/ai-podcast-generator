@@ -6,7 +6,6 @@ import logging
 import dashscope
 from dashscope.audio.qwen_tts_realtime import QwenTtsRealtime, QwenTtsRealtimeCallback
 from dashscope.audio.qwen_tts import SpeechSynthesizer
-from dotenv import load_dotenv
 
 # 配置日志
 logger = logging.getLogger(__name__)
@@ -33,16 +32,17 @@ class RateLimiter:
 rate_limiter = RateLimiter(max_requests_per_minute=10)
 
 def init_dashscope_api_key():
-    load_dotenv()
-    key = os.environ.get('DASHSCOPE_API_KEY', '').strip()
-    if not key:
-        try:
-            from backend.core.settings_manager import settings_manager
-            ai_key = settings_manager.get_ai_settings().get('api_key', '').strip()
-            if ai_key:
-                key = ai_key
-        except Exception:
-            pass
+    # 从settings_manager获取API密钥，移除环境变量依赖
+    try:
+        from backend.core.settings_manager import settings_manager
+        ai_key = settings_manager.get_ai_settings().get('api_key', '').strip()
+        if ai_key:
+            key = ai_key
+        else:
+            raise RuntimeError('Missing API key in settings_manager')
+    except Exception as e:
+        raise RuntimeError(f'Failed to get API key from settings_manager: {str(e)}')
+    
     if key:
         dashscope.api_key = key
     else:
@@ -422,3 +422,4 @@ def text_to_speech(text, voice_name=None, output_filename=None, model=None):
             except:
                 pass
         raise
+

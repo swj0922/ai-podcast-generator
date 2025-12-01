@@ -3,12 +3,16 @@
 提供数据库配置的集中管理,避免各模块重复读取环境变量
 """
 import os
+import sys
 from typing import Dict, Any
 from dataclasses import dataclass
-from dotenv import load_dotenv
 
-# 加载环境变量
-load_dotenv()
+# 导入settings_manager
+project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if project_root not in sys.path:
+    sys.path.insert(0, project_root)
+
+from backend.core.settings_manager import settings_manager
 
 
 @dataclass
@@ -35,18 +39,20 @@ class DatabaseConfig:
 
 def get_db_config() -> DatabaseConfig:
     """
-    从环境变量获取数据库配置
+    从settings_manager获取数据库配置
     
     Returns:
         DatabaseConfig: 数据库配置对象
     """
+    db_settings = settings_manager.get_database_settings()
+    
     return DatabaseConfig(
-        host=os.getenv('DB_HOST', 'localhost'),
-        port=int(os.getenv('DB_PORT', '3306')),
-        user=os.getenv('DB_USER', 'root'),
-        password=os.getenv('DB_PASSWORD', ''),
-        database=os.getenv('DB_NAME', 'usage_information'),
-        connection_timeout=int(os.getenv('DB_CONNECT_TIMEOUT', '5'))
+        host=db_settings.get('host', 'localhost'),
+        port=int(db_settings.get('port', '3306')),
+        user=db_settings.get('user', 'root'),
+        password=db_settings.get('password', ''),
+        database=db_settings.get('database', 'usage_information'),
+        connection_timeout=int(db_settings.get('connection_timeout', '5'))
     )
 
 

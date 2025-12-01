@@ -18,9 +18,11 @@ if project_root not in sys.path:
 
 # 导入路由器
 from backend.api.routers import chat, podcasts, scripts, audio, settings, database
+from backend.core.settings_manager import settings_manager
 
-# 获取模型名称
-MODEL_NAME = os.getenv("MODEL_NAME", "gemini-2.5-flash")
+# 从settings_manager获取模型名称
+ai_settings = settings_manager.get_ai_settings()
+MODEL_NAME = ai_settings.get("model", "gemini-2.5-flash")
 
 # 创建FastAPI应用
 app = FastAPI(

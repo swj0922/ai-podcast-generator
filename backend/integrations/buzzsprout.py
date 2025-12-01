@@ -2,21 +2,27 @@ import requests
 import time
 import os
 
-API_KEY = os.getenv("BUZZSPROUT_API_KEY")
-PODCAST_ID = os.getenv("BUZZSPROUT_PODCAST_ID")
-BASE_URL = f"https://www.buzzsprout.com/api/{PODCAST_ID}" if PODCAST_ID else ""
+# 从settings_manager获取Buzzsprout配置，移除环境变量依赖
+from backend.core.settings_manager import settings_manager
+def get_buzzsprout_config():
+    """从settings_manager获取Buzzsprout配置"""
+    buzzsprout_settings = settings_manager.get_settings().get("buzzsprout", {})
+    return buzzsprout_settings.get("api_key", ""), buzzsprout_settings.get("podcast_id", "")
 
 def upload_episode_to_buzzsprout(title, audio_file_path=os.path.join('output','audio','merged_broadcast.mp3')):
-    if not API_KEY or not PODCAST_ID:
+    # 动态获取配置，而不是在模块加载时获取
+    api_key, podcast_id = get_buzzsprout_config()
+    if not api_key or not podcast_id:
         return None
-    url = f"{BASE_URL}/episodes.json"
+    base_url = f"https://www.buzzsprout.com/api/{podcast_id}" if podcast_id else ""
+    url = f"{base_url}/episodes.json"
     if not os.path.exists(audio_file_path):
         return None
     file_size = os.path.getsize(audio_file_path)
     headers = {
         "User-Agent": "Mozilla/5.0",
         "Accept": "application/json",
-        "Authorization": f"Token token={API_KEY}"
+        "Authorization": f"Token token={api_key}"
     }
     with open(audio_file_path, "rb") as audio_file:
         files = {
@@ -35,3 +41,5 @@ def upload_episode_to_buzzsprout(title, audio_file_path=os.path.join('output','a
         return response.json()
     else:
         return None
+
+

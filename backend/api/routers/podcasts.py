@@ -1,5 +1,5 @@
 """
-播客路由模块 - 简化版,从原api.py提取核心功能
+播客路由模块
 """
 import os
 import sys
@@ -61,21 +61,6 @@ async def generate_podcast(request: PodcastGenerateRequest, background_tasks: Ba
         }
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"启动播客生成任务失败: {str(e)}")
-
-
-@router.get("/{podcast_id}/progress")
-async def get_podcast_progress(podcast_id: str):
-    """获取播客生成进度"""
-    job = job_repo.get_job(podcast_id)
-    if not job:
-        raise HTTPException(status_code=404, detail="播客不存在")
-    
-    return {
-        "podcast_id": podcast_id,
-        "status": job["status"],
-        "progress": job.get("progress", 0),
-        "error": job.get("error")
-    }
 
 
 @router.get("", response_model=List[PodcastInfo])

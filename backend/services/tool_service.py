@@ -4,7 +4,7 @@ import time
 import asyncio
 from typing import Dict, Any, AsyncGenerator, Optional
 
-from backend.agents.news.pipeline import PodcastPipeline
+from backend.agents.news.agent import NewsAgent
 from backend.integrations.toutiao import get_hot_topic
 from backend.integrations.buzzsprout import upload_episode_to_buzzsprout
 from backend.repositories.script_repository import script_manager
@@ -75,7 +75,8 @@ class ToolService:
     """工具服务，封装API中使用的各种工具逻辑"""
 
     def __init__(self):
-        self.pipeline = PodcastPipeline()
+        # self.pipeline = PodcastPipeline() # Removed pipeline
+        pass
 
     async def execute_tool(self, tool_name: str, tool_args: Dict[str, Any], session_id: str) -> AsyncGenerator[str, None]:
         """执行工具并流式返回结果"""
@@ -159,51 +160,15 @@ class ToolService:
 
         yield self._create_status_event("正在生成播客脚本...", session_id)
 
-        if podcast_type == "news":
-            async for event in self._generate_news_podcast(topic, language, session_id):
-                yield event
-        else:
-            async for event in self._generate_agent_podcast(podcast_type, topic, language, session_id):
-                yield event
+        async for event in self._generate_agent_podcast(podcast_type, topic, language, session_id):
+            yield event
 
-    async def _generate_news_podcast(self, topic: str, language: str, session_id: str):
-        try:
-            # 步骤1：搜索新闻
-            yield self._create_status_event("正在搜索新闻...", session_id)
-            search_file = await asyncio.to_thread(self.pipeline.step1_search_news, topic)
-            if not search_file:
-                yield self._create_error_event("新闻搜索失败")
-                return
-
-            # 步骤2：生成文章
-            yield self._create_status_event("正在生成新闻文章...", session_id)
-            article_file = await asyncio.to_thread(self.pipeline.step2_generate_article, search_file, topic)
-            if not article_file:
-                yield self._create_error_event("文章生成失败")
-                return
-
-            # 步骤3：流式生成播客脚本
-            yield self._create_status_event("正在生成播客脚本...", session_id)
-            
-            script_text = ""
-            # step3 returns a generator, iterate it
-            for token in self.pipeline.step3_generate_broadcast_streaming(article_file, language):
-                if token:
-                    script_text += token
-                    yield self._create_token_event(token, session_id)
-            
-            # 后续处理（保存、查重）
-            async for event in self._process_generated_script(script_text, "news", topic, language, session_id):
-                yield event
-
-        except Exception as e:
-            yield self._create_error_event(f"新闻播客生成失败: {str(e)}")
 
     async def _generate_agent_podcast(self, agent_type: str, topic: str, language: str, session_id: str):
         try:
             print(f"创建{agent_type}代理，主题: {topic}, 语言: {language}")
             ai_settings = settings_manager.get_ai_settings()
-            model_name = ai_settings.get("model") or os.getenv("MODEL_NAME", "gemini-2.5-flash")
+            model_name = ai_settings.get("model", "gemini-2.5-flash")  # 从settings_manager获取模型名称，移除环境变量回退
             
             agent, voice_name, filename_prefix = get_agent_and_voice(agent_type, model_name)
             
@@ -269,7 +234,7 @@ class ToolService:
             yield self._create_error_event(f"{agent_type}播客生成失败: {str(e)}")
 
     async def _process_generated_script(self, script_text: str, podcast_type: str, topic: str, language: str, session_id: str):
-        """处理生成的脚本：查重、保存、返回结果"""
+        """处理生成的脚本：检查相似度、保存脚本到数据库、返回结果"""
         ts = time.strftime("%Y%m%d_%H%M%S")
         out_dir = os.path.join("output", "text")
         os.makedirs(out_dir, exist_ok=True)
@@ -283,14 +248,6 @@ class ToolService:
             with open(script_path, "w", encoding="utf-8") as f:
                 f.write(script_text.strip())
             script_abs_path = os.path.abspath(script_path)
-
-            await asyncio.to_thread(
-                store_script_to_vector_db,
-                script_text=script_text.strip(),
-                podcast_type=podcast_type,
-                topic=topic,
-                script_path=script_abs_path
-            )
 
             try:
                 script_manager.save_script(
@@ -416,3 +373,4 @@ class ToolService:
 
 # 全局实例
 tool_service = ToolService()
+

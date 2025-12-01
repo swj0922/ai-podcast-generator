@@ -1,14 +1,10 @@
 import os
 import sys
 from backend.models.model_manager import model_manager
-from dotenv import load_dotenv
 
 class ArticleGenerator:
     def __init__(self, model_name="gemini-2.5-flash"):
         """初始化文章生成器"""
-        # 从.env文件加载环境变量
-        load_dotenv()
-        
         # 使用模型管理器获取模型
         self.model = model_manager.get_model(model_name)
         print(f"文章生成器已初始化，使用模型：{model_name}")
@@ -45,7 +41,7 @@ class ArticleGenerator:
 """
         
         try:
-            for token in self.model.stream_generate_content(article_prompt, temperature=0.7):
+            for token in self.model.stream_generate_content(article_prompt):
                 if token:
                     yield token
         except Exception as e:
@@ -91,38 +87,5 @@ class ArticleGenerator:
         
         return output_path
 
-def main():
-    """主函数"""
-    # 初始化文章生成器
-    generator = ArticleGenerator(model_name="gemini-2.5-flash")
-    
-    # 处理默认的新闻文件
-    input_file = "news_search.txt"
-    
-    # 检查文件是否存在
-    if not os.path.exists(input_file):
-        print(f"错误：文件 {input_file} 不存在")
-        print("请确保已运行搜索功能生成新闻搜索结果文件")
-        sys.exit(1)
-    
-    # 生成文章
-    output_file = generator.process_news_file(input_file)
-    
-    if output_file:
-        print(f"\n文章生成完成！")
-        print(f"输出文件：{output_file}")
-        
-        # 输出生成的文章内容
-        print("\n" + "="*50)
-        print("生成的文章内容：")
-        print("="*50)
-        try:
-            with open(output_file, 'r', encoding='utf-8') as f:
-                print(f.read())
-        except Exception as e:
-            print(f"读取输出文件失败: {e}")
-    else:
-        print("文章生成失败")
 
-if __name__ == "__main__":
-    main()
+

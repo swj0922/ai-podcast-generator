@@ -3,14 +3,15 @@ import time
 from datetime import datetime
 from backend.agents.base import PodcastAgent
 from backend.agents.bedtime.components import StoryChiefEditorAgent
-from backend.agents.bedtime.state import StoryState
+from backend.agents.bedtime.state import StoryState, EpisodeDraft
 
 class BedtimeAgent(PodcastAgent):
     def run_streaming(self, topic: str, language: str):
         # Initialize the Chief Editor
-        # We assume self.model.model_name is available or we pass a default
-        # PodcastAgent stores self.model, but we need the model name string for the new agents
-        model_name = os.getenv("MODEL_NAME", "gemini-2.5-flash")
+        # 从settings_manager获取模型名称，移除环境变量依赖
+        from backend.core.settings_manager import settings_manager
+        ai_settings = settings_manager.get_ai_settings()
+        model_name = ai_settings.get("model", "gemini-2.5-flash")
         
         editor = StoryChiefEditorAgent(model_name)
         state = StoryState(topic=topic, language=language)
@@ -23,21 +24,11 @@ class BedtimeAgent(PodcastAgent):
         # Initialize story using supervisor mode with streaming
         yield {"type": "status", "text": "正在初始化故事设定 (角色, 世界观, 剧情)...\n"}
         
-        # Collect messages from supervisor during initialization
-        init_messages = []
-        def init_callback(msg):
-            init_messages.append(msg)
-        
-        editor.initialize_story(state, yield_callback=init_callback)
-        
-        # Yield initialization messages
-        for msg in init_messages:
+        # Stream messages from supervisor during initialization
+        for msg in editor.initialize_story(state):
             yield {"type": "status", "text": msg}
         
         yield {"type": "status", "text": "故事设定完成:\n"}
-        yield {"type": "status", "text": f"角色: {', '.join(state.characters.keys()) if state.characters else '未创建'}\n"}
-        yield {"type": "status", "text": f"世界观: {state.world_setting.name if state.world_setting else '未知'}\n"}
-        yield {"type": "status", "text": f"剧情梗概: {state.arc_outline[:100] if state.arc_outline else '未创建'}...\n\n"}
         
         # Save metadata
         with open(os.path.join(output_dir, "metadata.txt"), "w", encoding="utf-8") as f:
@@ -47,16 +38,14 @@ class BedtimeAgent(PodcastAgent):
         for i in range(1, state.total_episodes + 1):
             yield {"type": "status", "text": f"\n正在生成第 {i} 集...\n"}
             
-            # Collect messages from supervisor during episode generation
-            episode_messages = []
-            def episode_callback(msg):
-                episode_messages.append(msg)
-            
-            draft = editor.run_episode_cycle(state, i, yield_callback=episode_callback)
-            
-            # Yield episode generation messages
-            for msg in episode_messages:
-                yield {"type": "status", "text": msg}
+            # Stream messages from supervisor during episode generation
+            draft = None
+            for item in editor.run_episode_cycle(state, i):
+                if isinstance(item, str):
+                    yield {"type": "status", "text": item}
+                else:
+                    # It's the draft object
+                    draft = item
             
             # Save episode
             if draft and draft.content:
@@ -67,6 +56,7 @@ class BedtimeAgent(PodcastAgent):
                 
                 # Yield collapsible HTML content
                 episode_title = f"第 {i} 集: {draft.title}"
+                # 创建可折叠的内容区域
                 html_content = f"""
 <details>
 <summary>{episode_title}</summary>
