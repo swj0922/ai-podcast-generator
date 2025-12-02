@@ -7,8 +7,9 @@ import sys
 from typing import Dict, Any, Optional
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
-import mysql.connector
-from mysql.connector import Error
+import asyncmy
+from asyncmy.cursors import DictCursor
+from asyncmy.errors import Error
 
 project_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 if project_root not in sys.path:
@@ -45,6 +46,11 @@ def _get_db_config(cfg: Optional[DBConfig] = None) -> Dict[str, Any]:
             base_config["password"] = cfg.password
         if cfg.database:
             base_config["database"] = cfg.database
+    
+    # 适配 asyncmy 参数
+    if 'connection_timeout' in base_config:
+        base_config['connect_timeout'] = base_config.pop('connection_timeout')
+        
     return base_config
 
 
@@ -53,12 +59,13 @@ async def database_connect(cfg: Optional[DBConfig] = None):
     """测试数据库连接"""
     try:
         config = _get_db_config(cfg)
-        conn = mysql.connector.connect(**config)
-        cur = conn.cursor()
-        cur.execute("SHOW TABLES")
-        tables = [r[0] for r in cur.fetchall()]
-        cur.close()
-        conn.close()
+        conn = await asyncmy.connect(**config)
+        async with conn.cursor() as cur:
+            await cur.execute("SHOW TABLES")
+            result = await cur.fetchall()
+            tables = [r[0] for r in result]
+        
+        await conn.ensure_closed()
         sanitized = {**config, "password": None}
         return {"connected": True, "tables": tables, "config": sanitized}
     except Error as e:
@@ -70,12 +77,13 @@ async def list_tables():
     """列出所有表"""
     try:
         config = _get_db_config()
-        conn = mysql.connector.connect(**config)
-        cur = conn.cursor()
-        cur.execute("SHOW TABLES")
-        tables = [r[0] for r in cur.fetchall()]
-        cur.close()
-        conn.close()
+        conn = await asyncmy.connect(**config)
+        async with conn.cursor() as cur:
+            await cur.execute("SHOW TABLES")
+            result = await cur.fetchall()
+            tables = [r[0] for r in result]
+        
+        await conn.ensure_closed()
         return {"tables": tables}
     except Error as e:
         raise HTTPException(status_code=400, detail=str(e))
@@ -86,27 +94,29 @@ async def get_table_data(table_name: str, limit: int = 100):
     """获取表数据"""
     try:
         config = _get_db_config()
-        conn = mysql.connector.connect(**config)
-        cur = conn.cursor()
-        cur.execute(f"DESCRIBE `{table_name}`")
-        schema_rows = cur.fetchall()
-        schema = [
-            {
-                "Field": r[0],
-                "Type": r[1],
-                "Null": r[2],
-                "Key": r[3],
-                "Default": r[4],
-                "Extra": r[5],
-            }
-            for r in schema_rows
-        ]
-        cur.execute(f"SELECT * FROM `{table_name}` LIMIT %s", (limit,))
-        rows = cur.fetchall()
-        columns = [d[0] for d in cur.description]
-        data = [dict(zip(columns, r)) for r in rows]
-        cur.close()
-        conn.close()
+        conn = await asyncmy.connect(**config)
+        async with conn.cursor() as cur:
+            await cur.execute(f"DESCRIBE `{table_name}`")
+            schema_rows = await cur.fetchall()
+            schema = [
+                {
+                    "Field": r[0],
+                    "Type": r[1],
+                    "Null": r[2],
+                    "Key": r[3],
+                    "Default": r[4],
+                    "Extra": r[5],
+                }
+                for r in schema_rows
+            ]
+        
+        # use DictCursor for data
+        async with conn.cursor(cursor=DictCursor) as cur:
+            await cur.execute(f"SELECT * FROM `{table_name}` LIMIT %s", (limit,))
+            rows = await cur.fetchall()
+            data = rows # rows are already dicts
+            
+        await conn.ensure_closed()
         return {"schema": schema, "data": data}
     except Error as e:
         raise HTTPException(status_code=400, detail=str(e))
@@ -122,14 +132,13 @@ async def execute_query(req: QueryRequest):
         raise HTTPException(status_code=400, detail="仅允许执行SELECT查询")
     try:
         config = _get_db_config()
-        conn = mysql.connector.connect(**config)
-        cur = conn.cursor()
-        cur.execute(q)
-        rows = cur.fetchall()
-        columns = [d[0] for d in cur.description]
-        data = [dict(zip(columns, r)) for r in rows]
-        cur.close()
-        conn.close()
+        conn = await asyncmy.connect(**config)
+        async with conn.cursor(cursor=DictCursor) as cur:
+            await cur.execute(q)
+            rows = await cur.fetchall()
+            data = rows
+        
+        await conn.ensure_closed()
         return {"data": data}
     except Error as e:
         raise HTTPException(status_code=400, detail=str(e))

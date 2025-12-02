@@ -4,6 +4,8 @@ import os
 def select_voice_name(podcast_type, tts_cfg):
     if podcast_type == "science":
         return tts_cfg.get("male_voice", "Ethan")
+    if podcast_type == "news":
+        return tts_cfg.get("news_voice", "News")
     return tts_cfg.get("default_voice", "Cherry")
 
 
@@ -59,5 +61,5 @@ def infer_podcast_type(message):
         return "bedtime"
     if ("科普" in message) or ("science" in m):
         return "science"
-    return "general"
+    return "news"
 

@@ -21,7 +21,7 @@ router = APIRouter(prefix="/api/scripts")
 async def get_scripts(script_type: Optional[str] = None, page: int = 1, page_size: int = 50):
     """获取脚本列表"""
     try:
-        result = script_repo.get_scripts_by_type(
+        result = await script_repo.get_scripts_by_type(
             script_type=script_type,
             page=page,
             page_size=page_size
@@ -35,7 +35,7 @@ async def get_scripts(script_type: Optional[str] = None, page: int = 1, page_siz
 async def get_script_detail(script_id: int):
     """获取脚本详情"""
     try:
-        script = script_repo.get_script_detail(script_id)
+        script = await script_repo.get_script_detail(script_id)
         if not script:
             raise HTTPException(status_code=404, detail="脚本不存在")
         return script
@@ -49,7 +49,7 @@ async def get_script_detail(script_id: int):
 async def delete_script(script_id: int):
     """删除脚本"""
     try:
-        success = script_repo.delete_script(script_id, hard_delete=True)
+        success = await script_repo.delete_script(script_id, hard_delete=True)
         if not success:
             raise HTTPException(status_code=404, detail="脚本不存在或已被删除")
         return {"success": True, "message": "脚本已删除"}
@@ -63,7 +63,7 @@ async def delete_script(script_id: int):
 async def get_script_statistics():
     """获取脚本统计信息"""
     try:
-        stats = script_repo.get_script_statistics()
+        stats = await script_repo.get_script_statistics()
         return stats
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"获取脚本统计信息失败: {str(e)}")

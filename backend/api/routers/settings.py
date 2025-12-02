@@ -8,7 +8,7 @@ from typing import Dict, Any, Optional
 
 from backend.core.settings_manager import settings_manager
 
-router = APIRouter()
+router = APIRouter(prefix="/api")
 
 # 数据库设置模型
 class DatabaseSettings(BaseModel):
@@ -38,9 +38,9 @@ class AudioSettings(BaseModel):
 
 @router.get("/settings", response_model=Dict[str, Any])
 async def get_all_settings():
-    """获取所有系统设置"""
+    """获取所有系统设置(脱敏)"""
     try:
-        return settings_manager.get_all_settings()
+        return settings_manager.get_public_settings()
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"获取设置失败: {str(e)}")
 
@@ -54,9 +54,9 @@ async def get_database_settings():
 
 @router.get("/settings/ai", response_model=Dict[str, Any])
 async def get_ai_settings():
-    """获取AI设置"""
+    """获取AI设置(脱敏)"""
     try:
-        return settings_manager.get_ai_settings()
+        return settings_manager.get_public_settings().get("ai", {})
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"获取AI设置失败: {str(e)}")
 

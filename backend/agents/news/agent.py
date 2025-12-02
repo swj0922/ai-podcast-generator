@@ -34,8 +34,8 @@ class NewsAgent(PodcastAgent):
             # Create searcher instance
             searcher = NewsDeepSearch(self.tavily_api_key, self.model_name) 
             
-            # Execute search in thread to avoid blocking async loop
-            search_results = await asyncio.to_thread(searcher.deep_search, topic)
+            # Execute search
+            search_results = await searcher.deep_search(topic)
             
             if not search_results or not search_results.get('results'):
                  raise Exception("新闻搜索失败或未找到相关结果")
@@ -52,8 +52,8 @@ class NewsAgent(PodcastAgent):
             article_generator = ArticleGenerator(model_name=self.model_name)
             article_file = os.path.join(text_dir, "generated_article.txt")
             
-            # Run article generation in thread
-            output_path = await asyncio.to_thread(article_generator.process_news_file, search_file, article_file)
+            # Run article generation
+            output_path = await article_generator.process_news_file(search_file, article_file)
             
             if not output_path:
                 raise Exception("文章生成失败")
@@ -63,21 +63,16 @@ class NewsAgent(PodcastAgent):
             
             # We need to run the refinement loop.
             # This involves reading the file, checking it, potentially searching more, and rewriting.
-            # Since NewsEvaluator does IO and model calls, we should run it in a thread.
             
-            def refine_process():
-                evaluator = NewsEvaluator(model_name=self.model_name, tavily_api_key=self.tavily_api_key)
-                with open(output_path, 'r', encoding='utf-8') as f:
-                    current_article = f.read()
-                
-                refined_article = evaluator.run_refinement_loop(current_article, topic)
-                
-                if refined_article != current_article:
-                    with open(output_path, 'w', encoding='utf-8') as f:
-                        f.write(refined_article)
-                return output_path
-
-            await asyncio.to_thread(refine_process)
+            evaluator = NewsEvaluator(model_name=self.model_name, tavily_api_key=self.tavily_api_key)
+            with open(output_path, 'r', encoding='utf-8') as f:
+                current_article = f.read()
+            
+            refined_article = await evaluator.run_refinement_loop(current_article, topic)
+            
+            if refined_article != current_article:
+                with open(output_path, 'w', encoding='utf-8') as f:
+                    f.write(refined_article)
 
             # --- Step 3: Generate Broadcast Script ---
             yield {"type": "status", "text": "正在生成播客脚本..."}
@@ -89,7 +84,7 @@ class NewsAgent(PodcastAgent):
                  raise Exception("读取文章内容失败")
 
             # Stream the broadcast generation
-            for token in broadcast_generator.stream_generate_broadcast(news_content):
+            async for token in broadcast_generator.stream_generate_broadcast(news_content):
                 if token:
                     yield token
 

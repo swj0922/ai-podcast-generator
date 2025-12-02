@@ -18,7 +18,7 @@ const AudioSynthesis = () => {
   const onFinish = async (values) => {
     const payload = {
       text: values.text || '',
-      type: values.type || 'general',
+      type: values.type || 'news',
       voice_name: values.voice_name || undefined,
     };
     if (!payload.text.trim()) {
@@ -66,9 +66,9 @@ const AudioSynthesis = () => {
             <TextArea rows={8} placeholder="在此输入要转换为语音的文本" allowClear />
           </Form.Item>
           <Space size="large" style={{ width: '100%' }}>
-            <Form.Item name="type" label="播客类型" initialValue="general" style={{ flex: 1 }}>
+            <Form.Item name="type" label="播客类型" initialValue="news" style={{ flex: 1 }}>
               <Select>
-                <Option value="general">新闻</Option>
+                <Option value="news">新闻</Option>
                 <Option value="science">科普</Option>
                 <Option value="jokes">笑话</Option>
                 <Option value="bedtime">故事</Option>

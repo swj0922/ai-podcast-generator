@@ -16,14 +16,15 @@ if project_root not in sys.path:
     sys.path.insert(0, project_root)
 
 from backend.repositories.job_repository import JobRepository
+from backend.repositories.audio_repository import AudioRepository
 from backend.core.utils import get_media_type_by_ext
 
 job_repo = JobRepository()
+audio_repo = AudioRepository()
 
 router = APIRouter(prefix="/api")
 
-# 内存存储音频文件信息
-audio_files_db = {}
+ 
 
 
 class AudioFileInfo(BaseModel):
@@ -36,12 +37,16 @@ class AudioFileInfo(BaseModel):
     podcast_title: str = Field(..., description="关联的播客标题")
 
 
-def ensure_scanned_audio_files():
-    """扫描音频文件目录"""
+async def ensure_scanned_audio_files():
     try:
         output_dir = os.path.join("output", "audio")
         if not os.path.exists(output_dir):
             return
+        jobs = []
+        try:
+            jobs = await job_repo.get_all_jobs(limit=200)
+        except Exception:
+            jobs = []
         for fname in os.listdir(output_dir):
             if not (fname.lower().endswith('.wav') or fname.lower().endswith('.pcm')):
                 continue
@@ -49,14 +54,19 @@ def ensure_scanned_audio_files():
             if not os.path.isfile(fpath):
                 continue
             fid = hashlib.md5(fpath.encode('utf-8')).hexdigest()
-            if fid in audio_files_db:
-                continue
-            size_bytes = os.path.getsize(fpath)
-            created_at = datetime.fromtimestamp(os.path.getmtime(fpath)).isoformat()
+            size_bytes = 0
+            try:
+                size_bytes = os.path.getsize(fpath)
+            except Exception:
+                size_bytes = 0
+            created_dt = None
+            try:
+                created_dt = datetime.fromtimestamp(os.path.getmtime(fpath))
+            except Exception:
+                created_dt = datetime.now()
             podcast_id = ''
             podcast_title = ''
             try:
-                jobs = job_repo.get_all_jobs(limit=200)
                 for job in jobs:
                     if job.get('audio_file') == fpath:
                         podcast_id = job.get('id', '')
@@ -64,16 +74,18 @@ def ensure_scanned_audio_files():
                         break
             except Exception:
                 pass
-            audio_files_db[fid] = {
-                'id': fid,
-                'filename': fname,
-                'size': f"{size_bytes / (1024*1024):.2f} MB",
-                'duration': '未知',
-                'created_at': created_at,
-                'podcast_id': podcast_id,
-                'podcast_title': podcast_title,
-                'file_path': fpath
-            }
+            try:
+                await audio_repo.upsert_audio_file(
+                    id=fid,
+                    filename=fname,
+                    file_path=fpath,
+                    size_bytes=size_bytes,
+                    created_at=created_dt,
+                    podcast_id=podcast_id,
+                    podcast_title=podcast_title,
+                )
+            except Exception:
+                pass
     except Exception as e:
         print(f"扫描音频文件失败: {e}")
 
@@ -82,12 +94,24 @@ def ensure_scanned_audio_files():
 async def get_audio_files():
     """获取音频文件列表"""
     try:
-        ensure_scanned_audio_files()
-        audio_file_list = []
-        for audio_id, audio_data in audio_files_db.items():
-            audio_file_list.append(AudioFileInfo(**audio_data))
-        audio_file_list.sort(key=lambda x: x.created_at, reverse=True)
-        return audio_file_list
+        await ensure_scanned_audio_files()
+        rows = await audio_repo.get_audio_files(limit=1000)
+        results: List[AudioFileInfo] = []
+        for row in rows:
+            size_str = f"{(row.get('size_bytes') or 0) / (1024*1024):.2f} MB"
+            created_at_str = row.get('created_at') or ''
+            results.append(
+                AudioFileInfo(
+                    id=row.get('id', ''),
+                    filename=row.get('filename', ''),
+                    size=size_str,
+                    duration='未知',
+                    created_at=created_at_str,
+                    podcast_id=row.get('podcast_id', ''),
+                    podcast_title=row.get('podcast_title', ''),
+                )
+            )
+        return results
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"获取音频文件列表失败: {str(e)}")
 
@@ -95,10 +119,10 @@ async def get_audio_files():
 @router.get("/audio-files/{audio_id}")
 async def get_audio_file(audio_id: str):
     """下载音频文件"""
-    if audio_id not in audio_files_db:
+    audio = await audio_repo.get_audio_file(audio_id)
+    if not audio:
         raise HTTPException(status_code=404, detail="音频文件不存在")
-    
-    file_path = audio_files_db[audio_id].get("file_path")
+    file_path = audio.get("file_path")
     if not file_path or not os.path.exists(file_path):
         raise HTTPException(status_code=404, detail="音频文件不存在")
     
@@ -110,7 +134,7 @@ async def get_audio_file(audio_id: str):
         media_type = 'audio/mpeg'
     return FileResponse(
         path=file_path,
-        filename=audio_files_db[audio_id]["filename"],
+        filename=audio.get("filename") or os.path.basename(file_path),
         media_type=media_type
     )
 
@@ -118,16 +142,20 @@ async def get_audio_file(audio_id: str):
 @router.delete("/audio-files/{audio_id}")
 async def delete_audio_file(audio_id: str):
     """删除音频文件"""
-    if audio_id not in audio_files_db:
+    audio = audio_repo.get_audio_file(audio_id)
+    if not audio:
         raise HTTPException(status_code=404, detail="音频文件不存在")
     try:
-        file_path = audio_files_db[audio_id].get("file_path")
+        file_path = audio.get("file_path")
         try:
             if file_path and os.path.exists(file_path):
                 os.remove(file_path)
         except Exception:
             pass
-        del audio_files_db[audio_id]
+        try:
+            audio_repo.delete_audio(audio_id)
+        except Exception:
+            pass
         return {"message": "音频文件已删除"}
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"删除音频文件失败: {str(e)}")

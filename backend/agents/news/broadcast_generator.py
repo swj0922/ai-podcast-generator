@@ -27,7 +27,7 @@ class BroadcastGenerator:
             print(f"读取文件失败: {e}")
             return ""
     
-    def stream_generate_broadcast(self, news_content: str):
+    async def stream_generate_broadcast(self, news_content: str):
         """使用大模型流式生成播客对话"""
         # 根据语言参数选择不同的prompt
         if self.language == "english":
@@ -36,7 +36,7 @@ class BroadcastGenerator:
             prompt = BROADCAST_PROMPT_CN.format(news_content=news_content)
         
         try:
-            for token in self.model.stream_generate_content(prompt):
+            async for token in self.model.stream_generate_content(prompt):
                 if token:
                     yield token
         except Exception as e:

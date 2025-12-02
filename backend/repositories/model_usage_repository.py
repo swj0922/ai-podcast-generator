@@ -3,8 +3,8 @@
 """
 from datetime import datetime
 from typing import Dict, Any
-import mysql.connector
-from mysql.connector import Error
+from asyncmy.errors import Error
+from asyncmy.cursors import DictCursor
 from backend.repositories.base_repository import BaseRepository
 
 
@@ -14,40 +14,38 @@ class ModelUsageRepository(BaseRepository):
     def __init__(self):
         """初始化模型使用跟踪仓储"""
         super().__init__()
-        self._create_table_if_not_exists()
+        # 表创建移至 _create_table_if_not_exists，由基类按需调用
     
-    def _create_table_if_not_exists(self):
+    async def _create_table_if_not_exists(self):
         """如果表不存在,则创建表"""
         try:
-            conn = self._get_connection()
-            cursor = conn.cursor()
-            
-            # 创建模型使用记录表
-            create_table_query = """
-            CREATE TABLE IF NOT EXISTS model_usage_logs (
-                id INT AUTO_INCREMENT PRIMARY KEY,
-                model_name VARCHAR(100) NOT NULL,
-                request_time DATETIME NOT NULL,
-                response_time DATETIME NOT NULL,
-                duration_s INT NOT NULL,
-                prompt_tokens INT NOT NULL,
-                completion_tokens INT NOT NULL,
-                total_tokens INT NOT NULL,
-                user_input TEXT,
-                model_response TEXT,
-                function_call TEXT,
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            )
-            """
-            cursor.execute(create_table_query)
-            conn.commit()
-            cursor.close()
+            pool = await self.db_provider.get_pool()
+            async with pool.acquire() as conn:
+                async with conn.cursor(cursor=DictCursor) as cursor:
+                    # 创建模型使用记录表
+                    create_table_query = """
+                    CREATE TABLE IF NOT EXISTS model_usage_logs (
+                        id INT AUTO_INCREMENT PRIMARY KEY,
+                        model_name VARCHAR(100) NOT NULL,
+                        request_time DATETIME NOT NULL,
+                        response_time DATETIME NOT NULL,
+                        duration_s INT NOT NULL,
+                        prompt_tokens INT NOT NULL,
+                        completion_tokens INT NOT NULL,
+                        total_tokens INT NOT NULL,
+                        user_input TEXT,
+                        model_response TEXT,
+                        function_call TEXT,
+                        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                    )
+                    """
+                    await cursor.execute(create_table_query)
             
         except Error as e:
             print(f"创建表时出错: {e}")
             raise
     
-    def log_model_usage(self, 
+    async def log_model_usage(self, 
                        model_name: str, 
                        start_time: datetime, 
                        end_time: datetime,
@@ -59,38 +57,37 @@ class ModelUsageRepository(BaseRepository):
         try:
             print(f"🔵 [ModelUsageRepository] 开始记录: model={model_name}, duration={(end_time - start_time).total_seconds()}s")
             
-            conn = self._get_connection()
-            cursor = conn.cursor()
-            
-            # 计算持续时间(秒)
-            duration_s = int((end_time - start_time).total_seconds())
-            
-            # 插入记录
-            insert_query = """
-            INSERT INTO model_usage_logs (
-                model_name, request_time, response_time, duration_s,
-                prompt_tokens, completion_tokens, total_tokens,
-                user_input, model_response, function_call
-            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-            """
-            
-            cursor.execute(insert_query, (
-                model_name,
-                start_time,
-                end_time,
-                duration_s,
-                usage_metadata.get('prompt_tokens', 0),
-                usage_metadata.get('completion_tokens', 0),
-                usage_metadata.get('total_tokens', 0),
-                user_input,
-                model_response,
-                function_call
-            ))
-            
-            conn.commit()
-            affected_rows = cursor.rowcount
-            cursor.close()
-            print(f"✅ [ModelUsageRepository] 记录成功,影响行数: {affected_rows}")
+            async with (await self._get_connection()) as conn:
+                async with conn.cursor(cursor=DictCursor) as cursor:
+                    # 计算持续时间(秒)
+                    duration_s = int((end_time - start_time).total_seconds())
+                    
+                    # 插入记录
+                    insert_query = """
+                    INSERT INTO model_usage_logs (
+                        model_name, request_time, response_time, duration_s,
+                        prompt_tokens, completion_tokens, total_tokens,
+                        user_input, model_response, function_call
+                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    """
+                    
+                    await cursor.execute(insert_query, (
+                        model_name,
+                        start_time,
+                        end_time,
+                        duration_s,
+                        usage_metadata.get('prompt_tokens', 0),
+                        usage_metadata.get('completion_tokens', 0),
+                        usage_metadata.get('total_tokens', 0),
+                        user_input,
+                        model_response,
+                        function_call
+                    ))
+                    
+                    affected_rows = cursor.rowcount
+                    print(f"✅ [ModelUsageRepository] 记录成功,影响行数: {affected_rows}")
+                
+                await conn.commit()
             
         except Error as e:
             print(f"❌ [ModelUsageRepository] 记录模型使用情况时出错: {e}")

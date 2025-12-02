@@ -4,7 +4,7 @@ google-genai
 python-dotenv
 dashscope
 openai
-mysql-connector-python
+asyncmy
 fastapi
 uvicorn
 pydantic

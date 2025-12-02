@@ -8,11 +8,11 @@ class PodcastAgent:
         self.model = model_manager.get_model(model_name)
         print(f"播客代理初始化，模型: {model_name}")
 
-    def stream_broadcast_tokens(self, prompt: str):
+    async def stream_broadcast_tokens(self, prompt: str):
         print(f"开始流式生成内容，提示: {prompt}")
         result = self.model.stream_generate_content(prompt)
         print(f"模型流式生成器: {result}")
-        for tok in result:
+        async for tok in result:
             if tok:
                 print(f"生成token: {repr(tok)}")
                 yield tok

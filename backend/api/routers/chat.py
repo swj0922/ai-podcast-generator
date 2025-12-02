@@ -73,7 +73,7 @@ async def chat_stream(message: str, type: str, session_id: Optional[str] = None,
         if current_chat_id:
             try:
                 print(f"📖 [API] 加载历史消息,chat_id={current_chat_id}")
-                chat_detail = chat_history_repo.get_chat_detail(current_chat_id)
+                chat_detail = await chat_history_repo.get_chat_detail(current_chat_id)
                 if chat_detail:
                     messages_list = chat_detail["messages"]
                     print(f"📖 [API] 加载到 {len(messages_list)} 条历史消息")
@@ -130,9 +130,10 @@ async def chat_stream(message: str, type: str, session_id: Optional[str] = None,
                 stream_ended = False
                 tool_call_occurred = False
                 tool_result_text = ""
+                error_text = ""
                 
                 # 处理初始流
-                for ev in stream_result:
+                async for ev in stream_result:
                     if not ev:
                         continue
                     if isinstance(ev, dict):
@@ -141,6 +142,11 @@ async def chat_stream(message: str, type: str, session_id: Optional[str] = None,
                             break
                         elif ev.get("type") == "finish":
                             stream_ended = True
+                        elif ev.get("type") == "error":
+                            error_text = ev.get("error") or ev.get("text") or ""
+                            yield f"data: {json.dumps({'type': 'error', 'text': error_text, 'session_id': sid})}\n\n"
+                            stream_ended = True
+                            break
                         elif ev.get("type") == "token" and ev.get("text"):
                             text = ev.get("text")
                             full += text
@@ -158,6 +164,19 @@ async def chat_stream(message: str, type: str, session_id: Optional[str] = None,
                         full += ev
                         yield f"data: {json.dumps({'type': 'token', 'text': ev, 'session_id': sid})}\n\n"
                 
+                if (not full) and (not tool_call_occurred):
+                    try:
+                        if error_text:
+                            yield f"data: {json.dumps({'type': 'status', 'text': '模型调用失败，已切换到基础生成模式', 'session_id': sid})}\n\n"
+                        async for tok in model.stream_generate_content(message):
+                            if tok:
+                                full += tok
+                                yield f"data: {json.dumps({'type': 'token', 'text': tok, 'session_id': sid})}\n\n"
+                        stream_ended = True
+                    except Exception as e2:
+                        yield f"data: {json.dumps({'type': 'error', 'error': str(e2), 'session_id': sid})}\n\n"
+                        stream_ended = True
+
                 # 如果发生了工具调用
                 if tool_call_occurred:
                     func = tool_name or "generate_podcast"
@@ -216,7 +235,7 @@ async def chat_stream(message: str, type: str, session_id: Optional[str] = None,
                     if len(message) > 8:
                         title += "..."
                     
-                    saved_chat_id = chat_history_repo.create_or_update_chat(
+                    saved_chat_id = await chat_history_repo.create_or_update_chat(
                         user_id=user_id,
                         title=title,
                         messages=messages_list,
@@ -240,7 +259,7 @@ async def chat_stream(message: str, type: str, session_id: Optional[str] = None,
                     completion_tokens = len(full) if full else 0
                     total_tokens = prompt_tokens + completion_tokens
                     
-                    usage_tracker.log_model_usage(
+                    await usage_tracker.log_model_usage(
                         model_name=model_name_for_tracking,
                         start_time=start_time,
                         end_time=end_time,
@@ -287,7 +306,7 @@ async def chat_stream(message: str, type: str, session_id: Optional[str] = None,
 async def get_chat_history(page: int = 1, page_size: int = 20, user_id: str = "default"):
     """获取聊天历史记录列表(分页)"""
     try:
-        result = chat_history_repo.get_chat_list(
+        result = await chat_history_repo.get_chat_list(
             user_id=user_id,
             page=page,
             page_size=page_size
@@ -307,7 +326,7 @@ async def get_chat_session(session_id: str):
     """获取特定会话的聊天记录"""
     try:
         chat_id = int(session_id)
-        chat_detail = chat_history_repo.get_chat_detail(chat_id)
+        chat_detail = await chat_history_repo.get_chat_detail(chat_id)
         
         if not chat_detail:
             raise HTTPException(status_code=404, detail="聊天记录不存在")
@@ -346,7 +365,7 @@ async def save_chat_history(request: Dict[str, Any]):
         if not messages:
             raise HTTPException(status_code=400, detail="消息列表不能为空")
         
-        result_id = chat_history_repo.create_or_update_chat(
+        result_id = await chat_history_repo.create_or_update_chat(
             user_id=user_id,
             title=title,
             messages=messages,
@@ -366,7 +385,7 @@ async def save_chat_history(request: Dict[str, Any]):
 async def delete_chat_history(chat_id: int, hard_delete: bool = True):
     """删除聊天记录"""
     try:
-        success = chat_history_repo.delete_chat(chat_id, hard_delete=hard_delete)
+        success = await chat_history_repo.delete_chat(chat_id, hard_delete=hard_delete)
         
         if not success:
             raise HTTPException(status_code=404, detail="聊天记录不存在")
@@ -396,7 +415,7 @@ async def delete_chat_histories(request: Dict[str, Any]):
         except ValueError:
             raise HTTPException(status_code=400, detail="无效的聊天记录ID")
         
-        count = chat_history_repo.delete_chats(chat_ids_int, hard_delete=hard_delete)
+        count = await chat_history_repo.delete_chats(chat_ids_int, hard_delete=hard_delete)
         
         return {
             "success": True,

@@ -23,7 +23,7 @@ class ArticleGenerator:
             return ""
     
     
-    def stream_generate_article(self, content: str):
+    async def stream_generate_article(self, content: str):
         """使用模型流式生成文章"""
         article_prompt = f"""
 基于以下新闻搜索结果，请撰写一篇完整的新闻文章。
@@ -41,7 +41,7 @@ class ArticleGenerator:
 """
         
         try:
-            for token in self.model.stream_generate_content(article_prompt):
+            async for token in self.model.stream_generate_content(article_prompt):
                 if token:
                     yield token
         except Exception as e:
@@ -61,7 +61,7 @@ class ArticleGenerator:
             print(f"保存文章失败: {e}")
             return ""
     
-    def process_news_file(self, input_file: str, output_file: str = None) -> str:
+    async def process_news_file(self, input_file: str, output_file: str = None) -> str:
         """处理新闻文件并生成文章"""
         print(f"正在读取文件: {input_file}")
         
@@ -74,7 +74,9 @@ class ArticleGenerator:
         
         # 生成文章
         # 使用流式生成，然后收集结果
-        article = "".join(self.stream_generate_article(content))
+        article = ""
+        async for token in self.stream_generate_article(content):
+            article += token
         
         if not article or "生成失败" in article:
             print("文章生成失败")

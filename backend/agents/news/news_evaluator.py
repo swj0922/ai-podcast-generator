@@ -19,7 +19,7 @@ class NewsEvaluator:
         self.searcher = NewsDeepSearch(tavily_api_key, model_name)
         print(f"新闻评估Agent已初始化，使用模型：{model_name}")
 
-    def evaluate(self, article_text: str, topic: str) -> Tuple[bool, List[str]]:
+    async def evaluate(self, article_text: str, topic: str) -> Tuple[bool, List[str]]:
         """
         评估文章是否需要补充内容
         返回: (是否满意, 需要补充的内容列表)
@@ -50,7 +50,7 @@ class NewsEvaluator:
             print(f"正在评估文章质量...")
             response_text = ""
             # 这里的stream_generate_content返回的是生成器，我们需要拼接完整结果
-            for token in self.model.stream_generate_content(prompt, temperature=0.1): # 低温以获得更稳定的JSON
+            async for token in self.model.stream_generate_content(prompt, temperature=0.1): # 低温以获得更稳定的JSON
                 if token:
                     response_text += token
             
@@ -65,7 +65,7 @@ class NewsEvaluator:
             # 出错时默认满意，避免死循环
             return True, []
 
-    def refine(self, current_article: str, new_info: List[Dict]) -> str:
+    async def refine(self, current_article: str, new_info: List[Dict]) -> str:
         """
         根据新搜索到的信息优化文章
         """
@@ -93,7 +93,7 @@ class NewsEvaluator:
         try:
             print(f"正在根据补充信息修订文章...")
             refined_article = ""
-            for token in self.model.stream_generate_content(prompt, temperature=0.7):
+            async for token in self.model.stream_generate_content(prompt, temperature=0.7):
                 if token:
                     refined_article += token
             return refined_article
@@ -101,7 +101,7 @@ class NewsEvaluator:
             print(f"修订文章失败: {e}")
             return current_article
 
-    def run_refinement_loop(self, initial_article: str, topic: str, max_iterations: int = 2) -> str:
+    async def run_refinement_loop(self, initial_article: str, topic: str, max_iterations: int = 2) -> str:
         """
         运行评估-搜索-修订循环
         """
@@ -113,7 +113,7 @@ class NewsEvaluator:
             
             # 1. 评估
             print(f"正在评估文章质量 (第 {i+1} 轮)...")
-            satisfied, missing_info = self.evaluate(current_article, topic)
+            satisfied, missing_info = await self.evaluate(current_article, topic)
             
             if satisfied:
                 print("评估Agent认为文章已完善，无需补充。")
@@ -133,7 +133,7 @@ class NewsEvaluator:
                 
                 # 使用NewsDeepSearch搜索
                 # 注意：deep_search返回的是一个包含results列表的字典
-                search_result = self.searcher.deep_search(query)
+                search_result = await self.searcher.deep_search(query)
                 if search_result and 'results' in search_result:
                     all_new_info.extend(search_result['results'])
             
@@ -143,7 +143,7 @@ class NewsEvaluator:
                 
             # 3. 修订文章
             print("正在根据新信息修订文章...")
-            current_article = self.refine(current_article, all_new_info)
+            current_article = await self.refine(current_article, all_new_info)
             print("文章已修订。")
             
         return current_article

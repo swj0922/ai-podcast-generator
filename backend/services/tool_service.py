@@ -179,7 +179,7 @@ class ToolService:
             print(f"开始流式生成{agent_type}内容")
             script_text = ""
             print(f"开始流式生成{agent_type}内容")
-            for item in gen:
+            async for item in gen:
                 if isinstance(item, dict):
                     # Structured event (e.g. from BedtimeAgent)
                     msg_type = item.get("type")
@@ -204,7 +204,7 @@ class ToolService:
                             episode_topic = item.get("topic", topic)
                             
                             if episode_content:
-                                script_manager.save_script(
+                                await script_manager.save_script(
                                     script_type=agent_type,
                                     topic=episode_topic,  # Use episode_topic instead of episode_title
                                     script_content=episode_content,
@@ -250,7 +250,7 @@ class ToolService:
             script_abs_path = os.path.abspath(script_path)
 
             try:
-                script_manager.save_script(
+                await script_manager.save_script(
                     script_type=podcast_type,
                     topic=topic or f"{podcast_type}播客",
                     script_content=script_text.strip(),
@@ -329,7 +329,7 @@ class ToolService:
             )
 
             try:
-                script_manager.save_script(
+                await script_manager.save_script(
                     script_type=podcast_type,
                     topic=topic or f"{podcast_type}播客",
                     script_content=script_text.strip(),
@@ -373,4 +373,4 @@ class ToolService:
 
 # 全局实例
 tool_service = ToolService()
-
+

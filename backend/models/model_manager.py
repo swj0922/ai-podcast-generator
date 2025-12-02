@@ -28,35 +28,41 @@ class BaseModel(ABC):
         pass
     
     @abstractmethod
-    def stream_generate_with_tools(self, contents: List[Dict], tools: List[Dict], **kwargs):
+    async def stream_generate_with_tools(self, contents: List[Dict], tools: List[Dict], **kwargs):
         pass
 
     @abstractmethod
-    def stream_generate_content(self, prompt: str, **kwargs):
+    async def stream_generate_content(self, prompt: str, **kwargs):
         pass
 
 class BaseOpenAIModel(BaseModel):
     """基于OpenAI兼容接口的模型基类"""
 
-    def stream_generate_content(self, prompt: str, temperature: float = None, max_tokens: int = None, top_p: float = None, frequency_penalty: float = None):
+    async def stream_generate_content(self, prompt: str, temperature: float = None, max_tokens: int = None, top_p: float = None, frequency_penalty: float = None):
         try:
             ai = settings_manager.get_ai_settings()
             t = ai.get("temperature", 0.7) if temperature is None else temperature
             mt = ai.get("max_tokens", 8000) if max_tokens is None else max_tokens
             tp = ai.get("top_p", 1.0) if top_p is None else top_p
             fp = ai.get("frequency_penalty", 0.0) if frequency_penalty is None else frequency_penalty
-            response = self.client.chat.completions.create(
-                model=self.model_name,
-                messages=[
-                    {"role": "user", "content": prompt}
-                ],
-                temperature=t,
-                top_p=tp,
-                frequency_penalty=fp,
-                max_tokens=mt,
-                stream=True
-            )
-            for chunk in response:
+            
+            # 构建参数字典
+            params = {
+                "model": self.model_name,
+                "messages": [{"role": "user", "content": prompt}],
+                "temperature": t,
+                "top_p": tp,
+                "max_tokens": mt,
+                "stream": True
+            }
+            
+            # Gemini API通过OpenAI兼容接口目前可能不支持frequency_penalty
+            # 如果不是Gemini模型，或者是Gemini但我们确信支持，才添加
+            if "gemini" not in self.model_name.lower():
+                params["frequency_penalty"] = fp
+                
+            response = await self.client.chat.completions.create(**params)
+            async for chunk in response:
                 try:
                     choice = chunk.choices[0]
                     delta = getattr(choice, "delta", None) or choice.get("delta")
@@ -71,7 +77,7 @@ class BaseOpenAIModel(BaseModel):
             print(f"ERROR in stream_generate_content: {e}")
             yield ""
     
-    def stream_generate_with_tools(self, contents: List[Dict], tools: List[Dict], temperature: float = None, max_tokens: int = None, top_p: float = None, frequency_penalty: float = None):
+    async def stream_generate_with_tools(self, contents: List[Dict], tools: List[Dict], temperature: float = None, max_tokens: int = None, top_p: float = None, frequency_penalty: float = None):
         try:
             ai = settings_manager.get_ai_settings()
             t = ai.get("temperature", 0.7) if temperature is None else temperature
@@ -88,18 +94,25 @@ class BaseOpenAIModel(BaseModel):
             openai_tools = []
             for tool in tools:
                 openai_tools.append({"type": "function", "function": tool})
-            response = self.client.chat.completions.create(
-                model=self.model_name,
-                messages=messages,
-                tools=openai_tools,
-                tool_choice="auto",
-                temperature=t,
-                top_p=tp,
-                frequency_penalty=fp,
-                max_tokens=mt,
-                stream=True
-            )
-            for chunk in response:
+            
+            # 构建参数字典
+            params = {
+                "model": self.model_name,
+                "messages": messages,
+                "tools": openai_tools,
+                "tool_choice": "auto",
+                "temperature": t,
+                "top_p": tp,
+                "max_tokens": mt,
+                "stream": True
+            }
+            
+            # Gemini API通过OpenAI兼容接口目前可能不支持frequency_penalty
+            if "gemini" not in self.model_name.lower():
+                params["frequency_penalty"] = fp
+                
+            response = await self.client.chat.completions.create(**params)
+            async for chunk in response:
                 try:
                     choice = chunk.choices[0]
                     delta = getattr(choice, "delta", None) or choice.get("delta")
@@ -123,6 +136,7 @@ class BaseOpenAIModel(BaseModel):
         except Exception as e:
             yield {"type": "error", "error": str(e)}
 
+
 class GeminiModel(BaseOpenAIModel):
     """Gemini模型实现，使用OpenAI兼容格式"""
     
@@ -130,7 +144,7 @@ class GeminiModel(BaseOpenAIModel):
         """初始化Gemini客户端"""
         try:
             import openai
-            self.client = openai.OpenAI(
+            self.client = openai.AsyncOpenAI(
                 api_key=self.api_key,
                 base_url="https://generativelanguage.googleapis.com/v1beta/openai/"
             )
@@ -144,7 +158,7 @@ class DoubaoModel(BaseOpenAIModel):
         """初始化Doubao客户端"""
         try:
             import openai
-            self.client = openai.OpenAI(
+            self.client = openai.AsyncOpenAI(
                 api_key=self.api_key,
                 base_url="https://ark.cn-beijing.volces.com/api/v3"
             )
@@ -158,7 +172,7 @@ class QwenModel(BaseOpenAIModel):
         """初始化通义千问客户端"""
         try:
             import openai
-            self.client = openai.OpenAI(
+            self.client = openai.AsyncOpenAI(
                 api_key=self.api_key,
                 base_url="https://dashscope.aliyuncs.com/compatible-mode/v1"  
             )

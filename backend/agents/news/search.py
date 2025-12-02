@@ -33,7 +33,7 @@ class NewsDeepSearch:
             print(f"搜索失败 '{query}': {e}")
             return []
     
-    def stream_summarize_with_model(self, content: str, original_question: str):
+    async def stream_summarize_with_model(self, content: str, original_question: str):
         """使用指定模型流式对内容进行总结"""
         summarize_prompt = f"""
         根据给定主题，请总结以下内容：
@@ -50,14 +50,14 @@ class NewsDeepSearch:
         """
         
         try:
-            for token in self.model.stream_generate_content(summarize_prompt):
+            async for token in self.model.stream_generate_content(summarize_prompt):
                 if token:
                     yield token
         except Exception as e:
             print(f"总结失败: {e}")
             yield ""
     
-    def process_search_result(self, result: Dict, original_question: str) -> Dict:
+    async def process_search_result(self, result: Dict, original_question: str) -> Dict:
         """处理单个搜索结果"""
         content = result['raw_content']
         if content is None:
@@ -68,7 +68,9 @@ class NewsDeepSearch:
             }
 
         # 使用流式生成，然后收集结果
-        summary = "".join(self.stream_summarize_with_model(content, original_question))
+        summary = ""
+        async for token in self.stream_summarize_with_model(content, original_question):
+            summary += token
         
         return {
             'title': result.get('title', ''),
@@ -76,13 +78,14 @@ class NewsDeepSearch:
             'original_content': content
         }
     
-    def deep_search(self, user_question: str) -> Dict:
+    async def deep_search(self, user_question: str) -> Dict:
         """执行深度搜索"""
         print(f"开始搜索: {user_question}")
         
         # 直接搜索原始问题
         print("正在搜索新闻...")
-        search_results = self.search_news(user_question, max_results=3)
+        # Tavily search is synchronous, so we run it in a thread
+        search_results = await asyncio.to_thread(self.search_news, user_question, max_results=3)
         print(f"search_results是:{search_results}")
         if not search_results:
             print("未找到相关新闻")
@@ -93,21 +96,12 @@ class NewsDeepSearch:
         # 并行总结所有结果
         print("正在总结搜索结果...")
         processed_results = []
-        # 创建一个线程池执行器，最多同时运行3个工作线程
-        with concurrent.futures.ThreadPoolExecutor(max_workers=3) as executor:
-            # 对 all_results 中的每个搜索结果，提交一个任务到线程池
-            # 任务是调用 self.process_search_result 方法，传入搜索结果和用户问题
-            # 字典的键是Future对象（代表异步任务），值是对应的原始搜索结果
-            summary_futures = {executor.submit(self.process_search_result, result, user_question): result for result in all_results}
-            # 遍历已完成的Future对象
-            # as_completed 会按照任务完成的顺序（而非提交顺序）返回Future对象
-            for future in concurrent.futures.as_completed(summary_futures):
-                try:
-                    processed_result = future.result()
-                    if processed_result is not None:  # 确保结果不为None
-                        processed_results.append(processed_result)
-                except Exception as e:
-                    print(f"总结失败: {e}")
+        
+        tasks = [self.process_search_result(result, user_question) for result in all_results]
+        processed_results = await asyncio.gather(*tasks)
+        
+        # Filter out None results if any
+        processed_results = [r for r in processed_results if r is not None]
         
         return {
             'original_question': user_question,

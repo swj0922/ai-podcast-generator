@@ -4,8 +4,8 @@
 import json
 from datetime import datetime
 from typing import Dict, Any, Optional, List
-import mysql.connector
-from mysql.connector import Error
+from asyncmy.errors import Error
+from asyncmy.cursors import DictCursor
 from backend.repositories.base_repository import BaseRepository
 
 
@@ -15,38 +15,36 @@ class ChatHistoryRepository(BaseRepository):
     def __init__(self):
         """初始化聊天记录仓储"""
         super().__init__()
-        self._create_table_if_not_exists()
+        # 表创建移至 _create_table_if_not_exists，由基类按需调用
     
-    def _create_table_if_not_exists(self):
+    async def _create_table_if_not_exists(self):
         """如果表不存在,则创建表"""
         try:
-            conn = self._get_connection()
-            cursor = conn.cursor()
-            
-            # 创建聊天记录表
-            create_table_query = """
-            CREATE TABLE IF NOT EXISTS chat_history (
-                id INT AUTO_INCREMENT PRIMARY KEY,
-                user_id VARCHAR(100) DEFAULT 'default',
-                title VARCHAR(500) NOT NULL,
-                content LONGTEXT NOT NULL,
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-                deleted_at TIMESTAMP NULL,
-                INDEX idx_user_id (user_id),
-                INDEX idx_created_at (created_at),
-                INDEX idx_deleted_at (deleted_at)
-            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
-            """
-            cursor.execute(create_table_query)
-            conn.commit()
-            cursor.close()
+            pool = await self.db_provider.get_pool()
+            async with pool.acquire() as conn:
+                async with conn.cursor(cursor=DictCursor) as cursor:
+                    # 创建聊天记录表
+                    create_table_query = """
+                    CREATE TABLE IF NOT EXISTS chat_history (
+                        id INT AUTO_INCREMENT PRIMARY KEY,
+                        user_id VARCHAR(100) DEFAULT 'default',
+                        title VARCHAR(500) NOT NULL,
+                        content LONGTEXT NOT NULL,
+                        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                        deleted_at TIMESTAMP NULL,
+                        INDEX idx_user_id (user_id),
+                        INDEX idx_created_at (created_at),
+                        INDEX idx_deleted_at (deleted_at)
+                    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+                    """
+                    await cursor.execute(create_table_query)
             
         except Error as e:
             print(f"创建表时出错: {e}")
             raise
     
-    def create_or_update_chat(self, 
+    async def create_or_update_chat(self, 
                              user_id: str,
                              title: str,
                              messages: List[Dict[str, Any]],
@@ -66,39 +64,37 @@ class ChatHistoryRepository(BaseRepository):
         try:
             print(f"🔵 [ChatHistoryRepository] 开始保存: user_id={user_id}, title={title}, messages_count={len(messages)}, chat_id={chat_id}")
             
-            conn = self._get_connection()
-            cursor = conn.cursor()
+            async with (await self._get_connection()) as conn:
+                async with conn.cursor(cursor=DictCursor) as cursor:
+                    # 将消息列表转换为JSON
+                    content_json = json.dumps(messages, ensure_ascii=False)
+                    print(f"🔵 [ChatHistoryRepository] JSON内容长度: {len(content_json)} 字符")
+                    
+                    if chat_id:
+                        # 更新现有记录
+                        print(f"🔵 [ChatHistoryRepository] 更新现有记录: chat_id={chat_id}")
+                        update_query = """
+                        UPDATE chat_history 
+                        SET title = %s, content = %s, updated_at = NOW()
+                        WHERE id = %s AND deleted_at IS NULL
+                        """
+                        await cursor.execute(update_query, (title, content_json, chat_id))
+                        affected_rows = cursor.rowcount
+                        print(f"🔵 [ChatHistoryRepository] 更新影响行数: {affected_rows}")
+                        result_id = chat_id
+                    else:
+                        # 创建新记录
+                        print(f"🔵 [ChatHistoryRepository] 创建新记录")
+                        insert_query = """
+                        INSERT INTO chat_history (user_id, title, content)
+                        VALUES (%s, %s, %s)
+                        """
+                        await cursor.execute(insert_query, (user_id, title, content_json))
+                        result_id = cursor.lastrowid
+                        print(f"🔵 [ChatHistoryRepository] 新记录ID: {result_id}")
+                
+                await conn.commit()
             
-            # 将消息列表转换为JSON
-            content_json = json.dumps(messages, ensure_ascii=False)
-            print(f"🔵 [ChatHistoryRepository] JSON内容长度: {len(content_json)} 字符")
-            
-            if chat_id:
-                # 更新现有记录
-                print(f"🔵 [ChatHistoryRepository] 更新现有记录: chat_id={chat_id}")
-                update_query = """
-                UPDATE chat_history 
-                SET title = %s, content = %s, updated_at = NOW()
-                WHERE id = %s AND deleted_at IS NULL
-                """
-                cursor.execute(update_query, (title, content_json, chat_id))
-                affected_rows = cursor.rowcount
-                conn.commit()
-                print(f"🔵 [ChatHistoryRepository] 更新影响行数: {affected_rows}")
-                result_id = chat_id
-            else:
-                # 创建新记录
-                print(f"🔵 [ChatHistoryRepository] 创建新记录")
-                insert_query = """
-                INSERT INTO chat_history (user_id, title, content)
-                VALUES (%s, %s, %s)
-                """
-                cursor.execute(insert_query, (user_id, title, content_json))
-                conn.commit()
-                result_id = cursor.lastrowid
-                print(f"🔵 [ChatHistoryRepository] 新记录ID: {result_id}")
-            
-            cursor.close()
             print(f"✅ [ChatHistoryRepository] 保存成功,返回ID: {result_id}")
             return result_id
             
@@ -108,7 +104,7 @@ class ChatHistoryRepository(BaseRepository):
             traceback.print_exc()
             raise
     
-    def get_chat_list(self, 
+    async def get_chat_list(self, 
                      user_id: str = 'default',
                      page: int = 1,
                      page_size: int = 20) -> Dict[str, Any]:
@@ -129,57 +125,55 @@ class ChatHistoryRepository(BaseRepository):
             }
         """
         try:
-            conn = self._get_connection()
-            cursor = conn.cursor(dictionary=True)
-            
-            # 计算偏移量
-            offset = (page - 1) * page_size
-            
-            # 获取总数
-            count_query = """
-            SELECT COUNT(*) as total
-            FROM chat_history
-            WHERE user_id = %s AND deleted_at IS NULL
-            """
-            cursor.execute(count_query, (user_id,))
-            total = cursor.fetchone()['total']
-            
-            # 获取分页数据
-            list_query = """
-            SELECT 
-                id,
-                title,
-                created_at,
-                updated_at,
-                content
-            FROM chat_history
-            WHERE user_id = %s AND deleted_at IS NULL
-            ORDER BY updated_at DESC
-            LIMIT %s OFFSET %s
-            """
-            cursor.execute(list_query, (user_id, page_size, offset))
-            results = cursor.fetchall()
-            
-            # 格式化结果
-            data = []
-            for row in results:
-                raw_content = row.get('content', '[]')
-                try:
-                    messages = json.loads(raw_content) if isinstance(raw_content, str) else (raw_content or [])
-                except Exception:
-                    messages = []
-                msg_count = len(messages) if isinstance(messages, list) else 0
-                chat_type = self._extract_type_from_messages(messages)
-                data.append({
-                    "id": str(row['id']),
-                    "title": row['title'],
-                    "date": row['updated_at'].strftime("%Y-%m-%d %H:%M") if row['updated_at'] else "",
-                    "created_at": row['created_at'].strftime("%Y-%m-%d %H:%M") if row['created_at'] else "",
-                    "message_count": msg_count,
-                    "type": chat_type
-                })
-            
-            cursor.close()
+            async with (await self._get_connection()) as conn:
+                async with conn.cursor(cursor=DictCursor) as cursor:
+                    # 计算偏移量
+                    offset = (page - 1) * page_size
+                    
+                    # 获取总数
+                    count_query = """
+                    SELECT COUNT(*) as total
+                    FROM chat_history
+                    WHERE user_id = %s AND deleted_at IS NULL
+                    """
+                    await cursor.execute(count_query, (user_id,))
+                    result = await cursor.fetchone()
+                    total = result['total']
+                    
+                    # 获取分页数据
+                    list_query = """
+                    SELECT 
+                        id,
+                        title,
+                        created_at,
+                        updated_at,
+                        content
+                    FROM chat_history
+                    WHERE user_id = %s AND deleted_at IS NULL
+                    ORDER BY updated_at DESC
+                    LIMIT %s OFFSET %s
+                    """
+                    await cursor.execute(list_query, (user_id, page_size, offset))
+                    results = await cursor.fetchall()
+                    
+                    # 格式化结果
+                    data = []
+                    for row in results:
+                        raw_content = row.get('content', '[]')
+                        try:
+                            messages = json.loads(raw_content) if isinstance(raw_content, str) else (raw_content or [])
+                        except Exception:
+                            messages = []
+                        msg_count = len(messages) if isinstance(messages, list) else 0
+                        chat_type = self._extract_type_from_messages(messages)
+                        data.append({
+                            "id": str(row['id']),
+                            "title": row['title'],
+                            "date": row['updated_at'].strftime("%Y-%m-%d %H:%M") if row['updated_at'] else "",
+                            "created_at": row['created_at'].strftime("%Y-%m-%d %H:%M") if row['created_at'] else "",
+                            "message_count": msg_count,
+                            "type": chat_type
+                        })
             
             return {
                 "total": total,
@@ -192,7 +186,7 @@ class ChatHistoryRepository(BaseRepository):
             print(f"获取聊天记录列表时出错: {e}")
             raise
     
-    def get_chat_detail(self, chat_id: int) -> Optional[Dict[str, Any]]:
+    async def get_chat_detail(self, chat_id: int) -> Optional[Dict[str, Any]]:
         """
         获取单条聊天记录的详细信息
         
@@ -209,41 +203,37 @@ class ChatHistoryRepository(BaseRepository):
             } 或 None
         """
         try:
-            conn = self._get_connection()
-            cursor = conn.cursor(dictionary=True)
-            
-            query = """
-            SELECT id, user_id, title, content, created_at, updated_at
-            FROM chat_history
-            WHERE id = %s AND deleted_at IS NULL
-            """
-            cursor.execute(query, (chat_id,))
-            row = cursor.fetchone()
-            
-            if not row:
-                cursor.close()
-                return None
-            
-            # 解析JSON内容
-            messages = json.loads(row['content']) if isinstance(row['content'], str) else row['content']
-            
-            result = {
-                "id": row['id'],
-                "user_id": row['user_id'],
-                "title": row['title'],
-                "messages": messages,
-                "created_at": row['created_at'].isoformat() if row['created_at'] else "",
-                "updated_at": row['updated_at'].isoformat() if row['updated_at'] else ""
-            }
-            
-            cursor.close()
-            return result
+            async with (await self._get_connection()) as conn:
+                async with conn.cursor(cursor=DictCursor) as cursor:
+                    query = """
+                    SELECT id, user_id, title, content, created_at, updated_at
+                    FROM chat_history
+                    WHERE id = %s AND deleted_at IS NULL
+                    """
+                    await cursor.execute(query, (chat_id,))
+                    row = await cursor.fetchone()
+                    
+                    if not row:
+                        return None
+                    
+                    # 解析JSON内容
+                    messages = json.loads(row['content']) if isinstance(row['content'], str) else row['content']
+                    
+                    result = {
+                        "id": row['id'],
+                        "user_id": row['user_id'],
+                        "title": row['title'],
+                        "messages": messages,
+                        "created_at": row['created_at'].isoformat() if row['created_at'] else "",
+                        "updated_at": row['updated_at'].isoformat() if row['updated_at'] else ""
+                    }
+                    return result
             
         except Error as e:
             print(f"获取聊天记录详情时出错: {e}")
             raise
     
-    def delete_chat(self, chat_id: int, hard_delete: bool = True) -> bool:
+    async def delete_chat(self, chat_id: int, hard_delete: bool = True) -> bool:
         """
         删除聊天记录(软删除或硬删除)
         
@@ -255,25 +245,24 @@ class ChatHistoryRepository(BaseRepository):
             是否删除成功
         """
         try:
-            conn = self._get_connection()
-            cursor = conn.cursor()
-            
-            if hard_delete:
-                # 硬删除
-                delete_query = "DELETE FROM chat_history WHERE id = %s"
-                cursor.execute(delete_query, (chat_id,))
-            else:
-                # 软删除
-                delete_query = """
-                UPDATE chat_history 
-                SET deleted_at = NOW()
-                WHERE id = %s AND deleted_at IS NULL
-                """
-                cursor.execute(delete_query, (chat_id,))
-            
-            conn.commit()
-            success = cursor.rowcount > 0
-            cursor.close()
+            async with (await self._get_connection()) as conn:
+                async with conn.cursor(cursor=DictCursor) as cursor:
+                    if hard_delete:
+                        # 硬删除
+                        delete_query = "DELETE FROM chat_history WHERE id = %s"
+                        await cursor.execute(delete_query, (chat_id,))
+                    else:
+                        # 软删除
+                        delete_query = """
+                        UPDATE chat_history 
+                        SET deleted_at = NOW()
+                        WHERE id = %s AND deleted_at IS NULL
+                        """
+                        await cursor.execute(delete_query, (chat_id,))
+                    
+                    success = cursor.rowcount > 0
+                
+                await conn.commit()
             
             return success
             
@@ -281,7 +270,7 @@ class ChatHistoryRepository(BaseRepository):
             print(f"删除聊天记录时出错: {e}")
             raise
     
-    def delete_chats(self, chat_ids: List[int], hard_delete: bool = True) -> int:
+    async def delete_chats(self, chat_ids: List[int], hard_delete: bool = True) -> int:
         """
         批量删除聊天记录
         
@@ -296,26 +285,23 @@ class ChatHistoryRepository(BaseRepository):
             if not chat_ids:
                 return 0
             
-            conn = self._get_connection()
-            cursor = conn.cursor()
-            
-            # 构建占位符
-            placeholders = ','.join(['%s'] * len(chat_ids))
-            
-            if hard_delete:
-                delete_query = f"DELETE FROM chat_history WHERE id IN ({placeholders})"
-                cursor.execute(delete_query, chat_ids)
-            else:
-                delete_query = f"""
-                UPDATE chat_history 
-                SET deleted_at = NOW()
-                WHERE id IN ({placeholders}) AND deleted_at IS NULL
-                """
-                cursor.execute(delete_query, chat_ids)
-            
-            conn.commit()
-            count = cursor.rowcount
-            cursor.close()
+            async with (await self._get_connection()) as conn:
+                async with conn.cursor(cursor=DictCursor) as cursor:
+                    # 构建占位符
+                    placeholders = ','.join(['%s'] * len(chat_ids))
+                    
+                    if hard_delete:
+                        delete_query = f"DELETE FROM chat_history WHERE id IN ({placeholders})"
+                        await cursor.execute(delete_query, chat_ids)
+                    else:
+                        delete_query = f"""
+                        UPDATE chat_history 
+                        SET deleted_at = NOW()
+                        WHERE id IN ({placeholders}) AND deleted_at IS NULL
+                        """
+                        await cursor.execute(delete_query, chat_ids)
+                    
+                    count = cursor.rowcount
             
             return count
             
@@ -332,7 +318,7 @@ class ChatHistoryRepository(BaseRepository):
                 messages = content
             
             if not isinstance(messages, list):
-                return "general"
+                return "news"
             
             # 检查消息中是否包含特定关键词
             for msg in messages:
@@ -344,8 +330,8 @@ class ChatHistoryRepository(BaseRepository):
                 elif '笑话' in content_text or 'joke' in content_text:
                     return "jokes"
             
-            return "general"
+            return "news"
         except:
-            return "general"
+            return "news"
 
 

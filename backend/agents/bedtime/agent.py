@@ -6,7 +6,7 @@ from backend.agents.bedtime.components import StoryChiefEditorAgent
 from backend.agents.bedtime.state import StoryState, EpisodeDraft
 
 class BedtimeAgent(PodcastAgent):
-    def run_streaming(self, topic: str, language: str):
+    async def run_streaming(self, topic: str, language: str):
         # Initialize the Chief Editor
         # 从settings_manager获取模型名称，移除环境变量依赖
         from backend.core.settings_manager import settings_manager
@@ -25,7 +25,7 @@ class BedtimeAgent(PodcastAgent):
         yield {"type": "status", "text": "正在初始化故事设定 (角色, 世界观, 剧情)...\n"}
         
         # Stream messages from supervisor during initialization
-        for msg in editor.initialize_story(state):
+        async for msg in editor.initialize_story(state):
             yield {"type": "status", "text": msg}
         
         yield {"type": "status", "text": "故事设定完成:\n"}
@@ -40,7 +40,7 @@ class BedtimeAgent(PodcastAgent):
             
             # Stream messages from supervisor during episode generation
             draft = None
-            for item in editor.run_episode_cycle(state, i):
+            async for item in editor.run_episode_cycle(state, i):
                 if isinstance(item, str):
                     yield {"type": "status", "text": item}
                 else:

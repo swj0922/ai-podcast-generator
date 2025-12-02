@@ -63,17 +63,10 @@ class SettingsManager:
             logger.info(f"已创建默认设置文件: {self.settings_file}")
     
     def get_all_settings(self) -> Dict[str, Any]:
-        """获取所有设置"""
+        """获取所有设置(不做脱敏，用于内部使用)"""
         try:
             with open(self.settings_file, 'r', encoding='utf-8') as f:
                 settings = json.load(f)
-            
-            # 对敏感信息进行脱敏处理
-            if "ai" in settings and "api_key" in settings["ai"]:
-                api_key = settings["ai"]["api_key"]
-                if api_key and len(api_key) > 8:
-                    settings["ai"]["api_key"] = api_key[:4] + "*" * (len(api_key) - 8) + api_key[-4:]
-            
             return settings
         except Exception as e:
             logger.error(f"读取设置文件失败: {e}")
@@ -85,9 +78,23 @@ class SettingsManager:
         return settings.get("database", {})
     
     def get_ai_settings(self) -> Dict[str, Any]:
-        """获取AI设置"""
+        """获取AI设置(内部使用，含真实密钥)"""
         settings = self.get_all_settings()
         return settings.get("ai", {})
+
+    def get_public_settings(self) -> Dict[str, Any]:
+        """获取脱敏后的设置(用于对外展示)"""
+        settings = self.get_all_settings()
+        try:
+            s = json.loads(json.dumps(settings))
+            api_key = s.get("ai", {}).get("api_key", "")
+            if api_key and len(api_key) > 8:
+                s["ai"]["api_key"] = api_key[:4] + "*" * (len(api_key) - 8) + api_key[-4:]
+            else:
+                s.get("ai", {}).update({"api_key": api_key})
+            return s
+        except Exception:
+            return settings
     
     def get_audio_settings(self) -> Dict[str, Any]:
         """获取音频设置"""

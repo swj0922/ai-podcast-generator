@@ -43,7 +43,7 @@ async def generate_podcast(request: PodcastGenerateRequest, background_tasks: Ba
     try:
         podcast_id = str(uuid.uuid4())
         
-        job_repo.create_job(
+        await job_repo.create_job(
             job_id=podcast_id,
             topic=request.topic,
             type=request.type,
@@ -67,7 +67,7 @@ async def generate_podcast(request: PodcastGenerateRequest, background_tasks: Ba
 async def get_podcasts():
     """获取播客列表"""
     try:
-        jobs = job_repo.get_all_jobs()
+        jobs = await job_repo.get_all_jobs()
         podcast_list = [PodcastInfo(**job) for job in jobs]
         return podcast_list
     except Exception as e:
@@ -77,7 +77,7 @@ async def get_podcasts():
 @router.get("/{podcast_id}")
 async def get_podcast(podcast_id: str):
     """获取特定播客详情"""
-    job = job_repo.get_job(podcast_id)
+    job = await job_repo.get_job(podcast_id)
     if not job:
         raise HTTPException(status_code=404, detail="播客不存在")
     return job
@@ -86,12 +86,12 @@ async def get_podcast(podcast_id: str):
 @router.delete("/{podcast_id}")
 async def delete_podcast(podcast_id: str):
     """删除播客"""
-    job = job_repo.get_job(podcast_id)
+    job = await job_repo.get_job(podcast_id)
     if not job:
         raise HTTPException(status_code=404, detail="播客不存在")
     
     try:
-        if not job_repo.delete_job(podcast_id):
+        if not await job_repo.delete_job(podcast_id):
             raise HTTPException(status_code=500, detail="删除播客失败")
         return {"message": "播客删除成功"}
     except Exception as e:
