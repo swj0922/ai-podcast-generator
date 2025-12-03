@@ -57,8 +57,9 @@ const Settings = () => {
         provider: values.provider,
         model: values.model,
         api_key: values.apiKey || '',
+        dashscope_api_key: values.dashscopeApiKey || '',
         temperature: values.temperature || 0.7,
-        max_tokens: values.maxTokens || 1000,
+        max_tokens: values.maxTokens || 10000,
         top_p: values.topP !== undefined ? values.topP : 1,
         frequency_penalty: values.frequencyPenalty !== undefined ? values.frequencyPenalty : 0
       };
@@ -159,7 +160,7 @@ const Settings = () => {
           model: 'qwen3-max',
           api_key: '',
           temperature: 0.7,
-          max_tokens: 1000,
+          max_tokens: 30000,
           base_url: ''
         };
         setSelectedProvider(ai.provider); // 更新选中的提供商状态
@@ -167,6 +168,7 @@ const Settings = () => {
           provider: ai.provider,
           model: ai.model,
           apiKey: ai.api_key,
+          dashscopeApiKey: ai.dashscope_api_key,
           temperature: ai.temperature,
           maxTokens: ai.max_tokens,
           topP: ai.top_p !== undefined ? ai.top_p : 1,
@@ -347,6 +349,16 @@ const Settings = () => {
                 </Col>
               </Row>
               <Row gutter={16}>
+                <Col span={24}>
+                  <Form.Item
+                    name="dashscopeApiKey"
+                    label="DashScope API密钥（用于语音合成）"
+                  >
+                    <TextArea rows={2} placeholder="如使用Qwen TTS合成语音，请在此填写DashScope密钥" />
+                  </Form.Item>
+                </Col>
+              </Row>
+              <Row gutter={16}>
                 <Col span={12}>
                   <Form.Item
                     name="temperature"
@@ -429,7 +441,7 @@ const Settings = () => {
                     rules={[{ required: true, message: '请选择默认音色' }]}
                     tooltip="单一音色播客使用的默认音色"
                   >
-                    <Select placeholder="请选择默认音色">
+                    <Select placeholder="请选择默认音色" disabled>
                       <Option value="Cherry">Cherry（女声）</Option>
                       <Option value="Ethan">Ethan（男声）</Option>
                       <Option value="Nofish">Nofish（女声）</Option>
@@ -447,7 +459,7 @@ const Settings = () => {
                     rules={[{ required: true, message: '请选择女生音色' }]}
                     tooltip="对话式播客中女生角色使用的音色"
                   >
-                    <Select placeholder="请选择女生音色">
+                    <Select placeholder="请选择女生音色" disabled>
                       <Option value="Cherry">Cherry</Option>
                       <Option value="Nofish">Nofish</Option>
                       <Option value="Jennifer">Jennifer</Option>
@@ -461,7 +473,7 @@ const Settings = () => {
                     rules={[{ required: true, message: '请选择男生音色' }]}
                     tooltip="对话式播客中男生角色使用的音色"
                   >
-                    <Select placeholder="请选择男生音色">
+                    <Select placeholder="请选择男生音色" disabled>
                       <Option value="Ethan">Ethan</Option>
                       <Option value="Ryan">Ryan</Option>
                     </Select>

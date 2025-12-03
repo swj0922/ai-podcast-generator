@@ -124,7 +124,7 @@ const ScriptManagement = () => {
   // 初始化加载
   useEffect(() => {
     fetchScripts('news', 1, 10);
-  }, []);
+  }, [fetchScripts]);
 
   // 表格列定义
   const columns = [
@@ -309,4 +309,3 @@ const ScriptManagement = () => {
 };
 
 export default ScriptManagement;
-

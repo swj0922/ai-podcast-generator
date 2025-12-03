@@ -5,7 +5,9 @@ import os
 import sys
 import uuid
 from typing import Optional, List
+import json
 from fastapi import APIRouter, HTTPException, BackgroundTasks
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 project_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
@@ -13,6 +15,8 @@ if project_root not in sys.path:
     sys.path.insert(0, project_root)
 
 from backend.repositories.job_repository import JobRepository
+from backend.agents.paper.agent import PaperAgent
+from backend.core.settings_manager import settings_manager
 
 job_repo = JobRepository()
 
@@ -96,3 +100,35 @@ async def delete_podcast(podcast_id: str):
         return {"message": "播客删除成功"}
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"删除播客失败: {str(e)}")
+
+
+@router.get("/stream/paper")
+async def stream_paper_podcast(pdf_path: str):
+    """流式生成论文播客"""
+    if not os.path.exists(pdf_path):
+        raise HTTPException(status_code=404, detail="PDF文件不存在")
+    
+    ai_settings = settings_manager.get_ai_settings()
+    model_name = ai_settings.get("model", "gemini-2.5-flash")
+    agent = PaperAgent(model_name)
+    
+    async def event_generator():
+        try:
+            async for event in agent.run_streaming(pdf_path, "chinese"):
+                if isinstance(event, dict):
+                    yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
+                else:
+                    # Text chunk
+                    yield f"data: {json.dumps({'type': 'token', 'text': event}, ensure_ascii=False)}\n\n"
+        except Exception as e:
+            yield f"data: {json.dumps({'type': 'error', 'text': str(e)}, ensure_ascii=False)}\n\n"
+            
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "Access-Control-Allow-Origin": "*",
+        }
+    )

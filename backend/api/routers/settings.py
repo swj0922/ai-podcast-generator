@@ -23,9 +23,10 @@ class AISettings(BaseModel):
     provider: str
     model: str
     api_key: str
+    dashscope_api_key: Optional[str] = ""
     base_url: Optional[str] = ""
     temperature: float = 0.7
-    max_tokens: int = 8000
+    max_tokens: int = 30000
     top_p: float = 1.0
     frequency_penalty: float = 0.0
 

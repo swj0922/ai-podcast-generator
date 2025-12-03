@@ -43,7 +43,7 @@ class SettingsManager:
                     "provider": "gemini",
                     "model": "gemini-2.5-flash",
                     "temperature": 0.7,
-                    "max_tokens": 8000,
+                    "max_tokens": 30000,
                     "top_p": 1.0,
                     "frequency_penalty": 0.0,
                     "api_key": "",
@@ -92,15 +92,24 @@ class SettingsManager:
                 s["ai"]["api_key"] = api_key[:4] + "*" * (len(api_key) - 8) + api_key[-4:]
             else:
                 s.get("ai", {}).update({"api_key": api_key})
+            ds_key = s.get("ai", {}).get("dashscope_api_key", "")
+            if ds_key and len(ds_key) > 8:
+                s["ai"]["dashscope_api_key"] = ds_key[:4] + "*" * (len(ds_key) - 8) + ds_key[-4:]
+            else:
+                if "ai" in s:
+                    s["ai"]["dashscope_api_key"] = ds_key
             return s
         except Exception:
             return settings
-    
     def get_audio_settings(self) -> Dict[str, Any]:
         """获取音频设置"""
         settings = self.get_all_settings()
         return settings.get("audio", {})
-    
+
+    def get_tts_config(self) -> Dict[str, Any]:
+        """获取TTS配置(兼容旧代码)"""
+        return self.get_audio_settings()
+
     def save_database_settings(self, db_settings: Dict[str, Any]) -> bool:
         """保存数据库设置"""
         try:

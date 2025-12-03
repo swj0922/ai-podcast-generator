@@ -17,7 +17,7 @@ if project_root not in sys.path:
     sys.path.insert(0, project_root)
 
 # 导入路由器
-from backend.api.routers import chat, podcasts, scripts, audio, settings, database
+from backend.api.routers import chat, podcasts, scripts, audio, settings, database, upload
 from backend.core.settings_manager import settings_manager
 
 # 从settings_manager获取模型名称
@@ -40,7 +40,6 @@ app.add_middleware(
     allow_headers=["*"],
     expose_headers=["Access-Control-Allow-Origin", "Access-Control-Allow-Credentials"]
 )
-
 # 注册路由器
 app.include_router(chat.router, tags=["聊天"])
 app.include_router(podcasts.router, tags=["播客"])
@@ -48,6 +47,7 @@ app.include_router(scripts.router, tags=["脚本"])
 app.include_router(audio.router, tags=["音频"])
 app.include_router(settings.router, tags=["设置"])
 app.include_router(database.router, tags=["数据库"])
+app.include_router(upload.router, tags=["上传"])
 
 
 @app.get("/")

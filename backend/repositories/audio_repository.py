@@ -52,13 +52,13 @@ class AudioRepository(BaseRepository):
                         """
                         INSERT INTO audio_files (
                             id, filename, file_path, size_bytes, created_at, podcast_id, podcast_title
-                        ) VALUES (%s, %s, %s, %s, %s, %s, %s)
+                        ) VALUES (%s, %s, %s, %s, %s, %s, %s) AS new_values
                         ON DUPLICATE KEY UPDATE
-                            filename = VALUES(filename),
-                            file_path = VALUES(file_path),
-                            size_bytes = VALUES(size_bytes),
-                            podcast_id = VALUES(podcast_id),
-                            podcast_title = VALUES(podcast_title)
+                            filename = new_values.filename,
+                            file_path = new_values.file_path,
+                            size_bytes = new_values.size_bytes,
+                            podcast_id = new_values.podcast_id,
+                            podcast_title = new_values.podcast_title
                         """
                     )
                     await cursor.execute(

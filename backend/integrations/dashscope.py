@@ -32,21 +32,16 @@ class RateLimiter:
 rate_limiter = RateLimiter(max_requests_per_minute=10)
 
 def init_dashscope_api_key():
-    # 从settings_manager获取API密钥，移除环境变量依赖
     try:
         from backend.core.settings_manager import settings_manager
-        ai_key = settings_manager.get_ai_settings().get('api_key', '').strip()
-        if ai_key:
-            key = ai_key
-        else:
-            raise RuntimeError('Missing API key in settings_manager')
+        ai_settings = settings_manager.get_ai_settings()
+        dashscope_key = (ai_settings.get('dashscope_api_key') or '').strip()
+        if dashscope_key:
+            dashscope.api_key = dashscope_key
+            return
+        raise RuntimeError('DashScope API密钥未配置。请在系统设置中填写 dashscope_api_key，或将提供商设置为 Qwen 并提供对应的密钥。')
     except Exception as e:
-        raise RuntimeError(f'Failed to get API key from settings_manager: {str(e)}')
-    
-    if key:
-        dashscope.api_key = key
-    else:
-        raise RuntimeError('Missing DASHSCOPE_API_KEY')
+        raise RuntimeError(f'获取DashScope密钥失败: {str(e)}')
 
 class MyCallback(QwenTtsRealtimeCallback):
     def __init__(self, output_filename='result_24k.pcm'):

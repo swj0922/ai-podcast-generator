@@ -12,12 +12,14 @@ import {
   FileTextOutlined,
 } from '@ant-design/icons';
 import { Routes, Route, useNavigate, useLocation } from 'react-router-dom';
-import DatabaseVisualization from './pages/DatabaseVisualization';
+import PaperPodcast from './pages/PaperPodcast';
+
 import PodcastManagement from './pages/PodcastManagement';
 import ChatInterface from './pages/ChatInterface';
 import AudioSynthesis from './pages/AudioSynthesis';
 import Settings from './pages/Settings';
 import ScriptManagement from './pages/ScriptManagement';
+import DatabaseVisualization from './pages/DatabaseVisualization';
 
 const { Header, Sider, Content } = Layout;
 
@@ -26,7 +28,7 @@ function App() {
   const {
     token: { colorBgContainer, borderRadiusLG },
   } = theme.useToken();
-  
+
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -40,6 +42,11 @@ function App() {
       key: '/database',
       icon: <DatabaseOutlined />,
       label: '统计分析',
+    },
+    {
+      key: '/paper',
+      icon: <FileTextOutlined />,
+      label: '论文播客',
     },
     {
       key: '/podcast',
@@ -102,9 +109,9 @@ function App() {
       }}
     >
       <Layout style={{ minHeight: '100vh' }}>
-        <Sider 
-          trigger={null} 
-          collapsible 
+        <Sider
+          trigger={null}
+          collapsible
           collapsed={collapsed}
           style={{
             overflow: 'auto',
@@ -118,21 +125,21 @@ function App() {
           }}
           width={220}
         >
-          <div className="logo" style={{ 
-            height: 64, 
-            display: 'flex', 
-            alignItems: 'center', 
+          <div className="logo" style={{
+            height: 64,
+            display: 'flex',
+            alignItems: 'center',
             justifyContent: 'center',
             borderBottom: '1px solid rgba(255,255,255,0.1)',
             marginBottom: 8
           }}>
-            <div style={{ 
-              width: 32, 
-              height: 32, 
-              background: '#722ed1', 
-              borderRadius: 6, 
-              display: 'flex', 
-              alignItems: 'center', 
+            <div style={{
+              width: 32,
+              height: 32,
+              background: '#722ed1',
+              borderRadius: 6,
+              display: 'flex',
+              alignItems: 'center',
               justifyContent: 'center',
               marginRight: collapsed ? 0 : 12,
               transition: 'all 0.2s'
@@ -140,10 +147,10 @@ function App() {
               <AudioOutlined style={{ color: '#fff', fontSize: 18 }} />
             </div>
             {!collapsed && (
-              <h1 style={{ 
-                color: 'white', 
-                fontSize: 18, 
-                fontWeight: 600, 
+              <h1 style={{
+                color: 'white',
+                fontSize: 18,
+                fontWeight: 600,
                 margin: 0,
                 whiteSpace: 'nowrap',
                 overflow: 'hidden',
@@ -188,7 +195,7 @@ function App() {
                 {menuItems.find(item => item.key === location.pathname)?.label || '首页'}
               </span>
             </div>
-            
+
             <Dropdown menu={userMenu}>
               <Space style={{ cursor: 'pointer' }}>
                 <Avatar style={{ backgroundColor: '#fde3cf', color: '#f56a00' }}>Admin</Avatar>
@@ -209,6 +216,7 @@ function App() {
               <Route path="/database" element={<DatabaseVisualization />} />
               <Route path="/podcast" element={<PodcastManagement />} />
               <Route path="/chat" element={<ChatInterface />} />
+              <Route path="/paper" element={<PaperPodcast />} />
               <Route path="/scripts" element={<ScriptManagement />} />
               <Route path="/synthesize" element={<AudioSynthesis />} />
               <Route path="/settings" element={<Settings />} />

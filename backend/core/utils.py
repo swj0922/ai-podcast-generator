@@ -53,13 +53,34 @@ def get_media_type_by_ext(path):
     return "application/octet-stream"
 
 
-def infer_podcast_type(message):
-    m = (message or "").lower()
-    if ("笑话" in message) or ("joke" in m):
-        return "jokes"
-    if ("睡前" in message) or ("bedtime" in m):
-        return "bedtime"
-    if ("科普" in message) or ("science" in m):
-        return "science"
-    return "news"
+
+def parse_script_plan(ai_message: str) -> list:
+    import re
+    sections = []
+    current_section = None
+
+    lines = ai_message.strip().splitlines()
+    # lines = lines[1:] # Why skip first line? Maybe it's "Here is the plan:"? Let's keep it safe.
+    # 匹配"#"
+    header_pattern = re.compile(r"^#+\s*(.*)")
+    # 匹配"-"
+    bullet_pattern = re.compile(r"^-\s*(.*)")
+
+    for line in lines:
+        header_match = header_pattern.match(line)
+        bullet_match = bullet_pattern.match(line)
+        # 如果行匹配标题模式，创建新章节
+        if header_match:
+            if current_section:
+                # 如果已有当前章节，先将其添加到sections列表
+                sections.append(current_section)
+            # 创建新章节字典，包含标题和空列表
+            current_section = {"title": header_match.group(1), "points": []}
+        # 将列表项添加到当前章节的points列表
+        elif bullet_match and current_section:
+            current_section["points"].append(bullet_match.group(1))
+    # 处理最后一个章节       
+    if current_section:
+        sections.append(current_section)
+    return sections
 
