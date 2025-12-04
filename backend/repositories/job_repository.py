@@ -42,6 +42,8 @@ class JobRepository(BaseRepository):
                     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
                     """
                     await cursor.execute(create_table_query)
+                
+                await conn.commit()
             
         except Error as e:
             print(f"创建任务表时出错: {e}")
@@ -190,3 +192,4 @@ class JobRepository(BaseRepository):
             return False
 
 
+

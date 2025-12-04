@@ -110,6 +110,47 @@ const MessageList = ({ messages, loading, statusText, statusType, onDownloadAudi
                                     })()}
                                 </div>
 
+                                {item.references && item.references.length > 0 && (
+                                    <div className={styles.referencesContainer} style={{ marginTop: 8, maxWidth: '80%' }}>
+                                        <div
+                                            style={{
+                                                cursor: 'pointer',
+                                                color: '#666',
+                                                fontSize: '12px',
+                                                display: 'flex',
+                                                alignItems: 'center',
+                                                marginBottom: 4
+                                            }}
+                                            onClick={() => {
+                                                const key = `ref-${item.key}`;
+                                                setExpandedEpisodes(prev => ({ ...prev, [key]: !prev[key] }));
+                                            }}
+                                        >
+                                            {expandedEpisodes[`ref-${item.key}`] ? <DownOutlined /> : <RightOutlined />}
+                                            <span style={{ marginLeft: 4, fontSize: '16px' }}>参考来源 ({item.references.length})</span>
+                                        </div>
+
+                                        {expandedEpisodes[`ref-${item.key}`] && (
+                                            <div style={{
+                                                background: '#f9f9f9',
+                                                padding: '8px 12px',
+                                                borderRadius: 4,
+                                                fontSize: '12px',
+                                                border: '1px solid #eee'
+                                            }}>
+                                                {item.references.map((ref, idx) => (
+                                                    <div key={idx} style={{ marginBottom: 4 }}>
+                                                        <span style={{ marginRight: 4 }}>{idx + 1}.</span>
+                                                        <a href={ref.url} target="_blank" rel="noopener noreferrer" style={{ color: '#1890ff' }}>
+                                                            {ref.title || ref.url}
+                                                        </a>
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        )}
+                                    </div>
+                                )}
+
                                 {item.audioInfo && item.audioInfo.audio && (
                                     <div className={styles.audioCard}>
                                         <div className={styles.audioHeader}>

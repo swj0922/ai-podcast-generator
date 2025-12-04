@@ -46,6 +46,19 @@ class NewsAgent(PodcastAgent):
             search_file = os.path.join(text_dir, "news_search.txt")
             searcher.save_results_to_file(search_results, search_file)
 
+            # Extract and yield references
+            references = []
+            if search_results and 'results' in search_results:
+                for res in search_results['results']:
+                    if res.get('title') and res.get('url'):
+                        references.append({
+                            'title': res.get('title'),
+                            'url': res.get('url')
+                        })
+            
+            if references:
+                yield {"type": "references", "data": references}
+
             # --- Step 2: Generate Article ---
             yield {"type": "status", "text": "正在生成新闻文章..."}
             

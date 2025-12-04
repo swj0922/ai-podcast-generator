@@ -12,7 +12,6 @@ class NewsEvaluator:
         self.model_name = model_name
         
         if not tavily_api_key:
-            # 从settings_manager获取Tavily API密钥
             ai_settings = settings_manager.get_ai_settings()
             tavily_api_key = ai_settings.get("tavily_api_key", "")
             
@@ -101,7 +100,7 @@ class NewsEvaluator:
             print(f"修订文章失败: {e}")
             return current_article
 
-    async def run_refinement_loop(self, initial_article: str, topic: str, max_iterations: int = 2) -> str:
+    async def run_refinement_loop(self, initial_article: str, topic: str, max_iterations: int = 1) -> str:
         """
         运行评估-搜索-修订循环
         """

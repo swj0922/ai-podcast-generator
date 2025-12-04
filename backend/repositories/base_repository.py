@@ -16,10 +16,6 @@ class DbConnectionProvider:
     def __init__(self):
         """初始化数据库连接提供者"""
         self.db_config = get_db_config_dict()
-        # 适配 asyncmy 参数: connection_timeout -> connect_timeout
-        if 'connection_timeout' in self.db_config:
-            self.db_config['connect_timeout'] = self.db_config.pop('connection_timeout')
-        
         self.pool: Optional[asyncmy.Pool] = None
     
     async def get_pool(self) -> asyncmy.Pool:
@@ -78,8 +74,6 @@ class BaseRepository:
             # 连接到MySQL服务器(不指定数据库)
             config = self.db_config.copy()
             database = config.pop('database')
-            if 'connection_timeout' in config:
-                config['connect_timeout'] = config.pop('connection_timeout')
             
             conn = await asyncmy.connect(**config)
             async with conn.cursor() as cursor:

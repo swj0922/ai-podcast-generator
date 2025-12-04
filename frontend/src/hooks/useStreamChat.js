@@ -108,6 +108,8 @@ const useStreamChat = (fetchChatHistory) => {
                         if (!receivedFirstToken && data.text === UI_TEXT.STATUS.CONNECTION_ESTABLISHED) return;
                         setStatusText(data.text);
                         setStatusType('processing');
+                    } else if (data.type === 'references') {
+                        setMessages(prev => prev.map(m => m.key === aiKey ? { ...m, references: data.data } : m));
                     } else if (data.type === 'similarity_warning') {
                         setSimilarityInfo(data);
                         setStatusText(UI_TEXT.STATUS.DETECTED_SIMILARITY);

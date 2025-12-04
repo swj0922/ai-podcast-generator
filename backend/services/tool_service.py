@@ -113,8 +113,8 @@ class ToolService:
     def _create_token_event(self, text: str, session_id: str = None) -> str:
         return self._create_event("token", {"text": text, "session_id": session_id})
     
-    def _create_error_event(self, error: str) -> str:
-        return self._create_event("error", {"text": error})
+    def _create_error_event(self, error: str, session_id: Optional[str] = None) -> str:
+        return self._create_event("error", {"error": error, "session_id": session_id})
 
     async def _handle_get_hot_topic(self, args: Dict[str, Any], session_id: str):
         yield self._create_status_event("正在获取热点话题...", session_id)
@@ -181,32 +181,29 @@ class ToolService:
             print(f"开始流式生成{agent_type}内容")
             async for item in gen:
                 if isinstance(item, dict):
-                    # Structured event (e.g. from BedtimeAgent)
                     msg_type = item.get("type")
                     text = item.get("text", "")
-                    
+
                     if msg_type == "status":
                         yield self._create_status_event(text, session_id)
+                    elif msg_type == "references":
+                        data = item.get("data", [])
+                        yield self._create_event("references", {"data": data, "session_id": session_id})
                     elif msg_type == "content":
-                        # Use script_text if provided (clean text), otherwise use text (display text)
                         clean_text = item.get("script_text", text)
                         if clean_text:
                             script_text += clean_text
-                        
-                        # Send display text to frontend
                         if text:
                             yield self._create_token_event(text, session_id)
                     elif msg_type == "save_episode":
-                        # Save individual episode
                         try:
                             episode_title = item.get("title", f"{topic} - Episode")
                             episode_content = item.get("content", "")
                             episode_topic = item.get("topic", topic)
-                            
                             if episode_content:
                                 await script_manager.save_script(
                                     script_type=agent_type,
-                                    topic=episode_topic,  # Use episode_topic instead of episode_title
+                                    topic=episode_topic,
                                     script_content=episode_content,
                                     script_path=None,
                                     language=language
@@ -214,9 +211,7 @@ class ToolService:
                                 print(f"✅ [ToolService] Saved episode: {episode_topic}")
                         except Exception as e:
                             print(f"❌ [ToolService] Failed to save episode: {e}")
-                            
                 else:
-                    # Legacy string event (e.g. from other agents)
                     tok = item
                     if tok:
                         script_text += tok

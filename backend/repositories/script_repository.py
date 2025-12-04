@@ -40,6 +40,8 @@ class ScriptRepository(BaseRepository):
                     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
                     """
                     await cursor.execute(create_table_query)
+                
+                await conn.commit()
             
         except Error as e:
             print(f"创建脚本表时出错: {e}")
@@ -219,3 +221,4 @@ class ScriptRepository(BaseRepository):
 
 # 创建单例实例供外部使用
 script_manager = ScriptRepository()
+

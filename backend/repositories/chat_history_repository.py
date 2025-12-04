@@ -30,15 +30,19 @@ class ChatHistoryRepository(BaseRepository):
                         user_id VARCHAR(100) DEFAULT 'default',
                         title VARCHAR(500) NOT NULL,
                         content LONGTEXT NOT NULL,
+                        chat_type VARCHAR(20) DEFAULT 'news',
                         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
                         deleted_at TIMESTAMP NULL,
                         INDEX idx_user_id (user_id),
                         INDEX idx_created_at (created_at),
-                        INDEX idx_deleted_at (deleted_at)
+                        INDEX idx_deleted_at (deleted_at),
+                        INDEX idx_chat_type (chat_type)
                     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
                     """
                     await cursor.execute(create_table_query)
+                
+                await conn.commit()
             
         except Error as e:
             print(f"创建表时出错: {e}")
@@ -48,7 +52,8 @@ class ChatHistoryRepository(BaseRepository):
                              user_id: str,
                              title: str,
                              messages: List[Dict[str, Any]],
-                             chat_id: Optional[int] = None) -> int:
+                             chat_id: Optional[int] = None,
+                             chat_type: str = 'news') -> int:
         """
         创建或更新聊天记录
         
@@ -57,12 +62,13 @@ class ChatHistoryRepository(BaseRepository):
             title: 对话标题
             messages: 消息列表,格式为 [{"type": "user|ai", "content": "...", "timestamp": "..."}, ...]
             chat_id: 对话id,如果提供,则更新该记录;否则创建新记录
+            chat_type: 聊天类型,默认为'news'
             
         Returns:
             聊天记录ID
         """
         try:
-            print(f"🔵 [ChatHistoryRepository] 开始保存: user_id={user_id}, title={title}, messages_count={len(messages)}, chat_id={chat_id}")
+            print(f"🔵 [ChatHistoryRepository] 开始保存: user_id={user_id}, title={title}, messages_count={len(messages)}, chat_id={chat_id}, chat_type={chat_type}")
             
             async with (await self._get_connection()) as conn:
                 async with conn.cursor(cursor=DictCursor) as cursor:
@@ -75,10 +81,10 @@ class ChatHistoryRepository(BaseRepository):
                         print(f"🔵 [ChatHistoryRepository] 更新现有记录: chat_id={chat_id}")
                         update_query = """
                         UPDATE chat_history 
-                        SET title = %s, content = %s, updated_at = NOW()
+                        SET title = %s, content = %s, chat_type = %s, updated_at = NOW()
                         WHERE id = %s AND deleted_at IS NULL
                         """
-                        await cursor.execute(update_query, (title, content_json, chat_id))
+                        await cursor.execute(update_query, (title, content_json, chat_type, chat_id))
                         affected_rows = cursor.rowcount
                         print(f"🔵 [ChatHistoryRepository] 更新影响行数: {affected_rows}")
                         result_id = chat_id
@@ -86,10 +92,10 @@ class ChatHistoryRepository(BaseRepository):
                         # 创建新记录
                         print(f"🔵 [ChatHistoryRepository] 创建新记录")
                         insert_query = """
-                        INSERT INTO chat_history (user_id, title, content)
-                        VALUES (%s, %s, %s)
+                        INSERT INTO chat_history (user_id, title, content, chat_type)
+                        VALUES (%s, %s, %s, %s)
                         """
-                        await cursor.execute(insert_query, (user_id, title, content_json))
+                        await cursor.execute(insert_query, (user_id, title, content_json, chat_type))
                         result_id = cursor.lastrowid
                         print(f"🔵 [ChatHistoryRepository] 新记录ID: {result_id}")
                 
@@ -147,7 +153,8 @@ class ChatHistoryRepository(BaseRepository):
                         title,
                         created_at,
                         updated_at,
-                        content
+                        content,
+                        chat_type
                     FROM chat_history
                     WHERE user_id = %s AND deleted_at IS NULL
                     ORDER BY updated_at DESC
@@ -165,7 +172,8 @@ class ChatHistoryRepository(BaseRepository):
                         except Exception:
                             messages = []
                         msg_count = len(messages) if isinstance(messages, list) else 0
-                        chat_type = self._extract_type_from_messages(messages)
+                        # 直接使用数据库中的chat_type，不再通过消息内容推断
+                        chat_type = row.get('chat_type', 'news')
                         data.append({
                             "id": str(row['id']),
                             "title": row['title'],
@@ -302,36 +310,18 @@ class ChatHistoryRepository(BaseRepository):
                         await cursor.execute(delete_query, chat_ids)
                     
                     count = cursor.rowcount
+                
+                await conn.commit()
             
             return count
             
         except Error as e:
             print(f"批量删除聊天记录时出错: {e}")
             raise
-    
-    def _extract_type_from_messages(self, content: str) -> str:
-        """从消息内容中提取类型(用于兼容现有前端)"""
-        try:
-            if isinstance(content, str):
-                messages = json.loads(content)
-            else:
-                messages = content
-            
-            if not isinstance(messages, list):
-                return "news"
-            
-            # 检查消息中是否包含特定关键词
-            for msg in messages:
-                content_text = msg.get('content', '').lower()
-                if '科普' in content_text or 'science' in content_text:
-                    return "science"
-                elif '睡前' in content_text or 'bedtime' in content_text:
-                    return "bedtime"
-                elif '笑话' in content_text or 'joke' in content_text:
-                    return "jokes"
-            
-            return "news"
-        except:
-            return "news"
+
+
+
+
+
 
 

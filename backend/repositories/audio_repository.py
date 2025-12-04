@@ -32,6 +32,8 @@ class AudioRepository(BaseRepository):
                         """
                     )
                     await cursor.execute(create_table_query)
+                
+                await conn.commit()
         except Error as e:
             print(f"创建音频表时出错: {e}")
 
@@ -153,3 +155,4 @@ class AudioRepository(BaseRepository):
             print(f"删除音频文件记录失败: {e}")
             return False
 
+

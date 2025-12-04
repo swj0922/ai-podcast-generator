@@ -40,6 +40,8 @@ class ModelUsageRepository(BaseRepository):
                     )
                     """
                     await cursor.execute(create_table_query)
+                
+                await conn.commit()
             
         except Error as e:
             print(f"创建表时出错: {e}")
@@ -96,3 +98,4 @@ class ModelUsageRepository(BaseRepository):
             # 不抛出异常,避免影响主要功能
 
 
+

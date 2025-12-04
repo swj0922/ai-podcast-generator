@@ -74,6 +74,7 @@ class NewsDeepSearch:
         
         return {
             'title': result.get('title', ''),
+            'url': result.get('url', ''),
             'summary': summary,
             'original_content': content
         }

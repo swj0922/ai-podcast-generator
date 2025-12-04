@@ -26,14 +26,14 @@ class DatabaseConfig:
     connection_timeout: int = 5
     
     def to_dict(self) -> Dict[str, Any]:
-        """转换为字典格式,用于 mysql.connector.connect()"""
+        """转换为字典格式,用于 asyncmy.connect()"""
         return {
             'host': self.host,
             'port': self.port,
             'user': self.user,
             'password': self.password,
             'database': self.database,
-            'connection_timeout': self.connection_timeout
+            'connect_timeout': self.connection_timeout
         }
 
 

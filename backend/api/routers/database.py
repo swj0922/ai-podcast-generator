@@ -46,10 +46,6 @@ def _get_db_config(cfg: Optional[DBConfig] = None) -> Dict[str, Any]:
             base_config["password"] = cfg.password
         if cfg.database:
             base_config["database"] = cfg.database
-    
-    # 适配 asyncmy 参数
-    if 'connection_timeout' in base_config:
-        base_config['connect_timeout'] = base_config.pop('connection_timeout')
         
     return base_config
 

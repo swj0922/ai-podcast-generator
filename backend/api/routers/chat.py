@@ -144,7 +144,7 @@ async def chat_stream(message: str, type: str, session_id: Optional[str] = None,
                             stream_ended = True
                         elif ev.get("type") == "error":
                             error_text = ev.get("error") or ev.get("text") or ""
-                            yield f"data: {json.dumps({'type': 'error', 'text': error_text, 'session_id': sid})}\n\n"
+                            yield f"data: {json.dumps({'type': 'error', 'error': error_text, 'session_id': sid})}\n\n"
                             stream_ended = True
                             break
                         elif ev.get("type") == "token" and ev.get("text"):
@@ -167,7 +167,7 @@ async def chat_stream(message: str, type: str, session_id: Optional[str] = None,
                 if (not full) and (not tool_call_occurred):
                     try:
                         if error_text:
-                            yield f"data: {json.dumps({'type': 'status', 'text': '模型调用失败，已切换到基础生成模式', 'session_id': sid})}\n\n"
+                            yield f"data: {json.dumps({'type': 'status', 'text': '模型调用失败，切换到非工具调用生成模式', 'session_id': sid})}\n\n"
                         async for tok in model.stream_generate_content(message):
                             if tok:
                                 full += tok
@@ -239,10 +239,11 @@ async def chat_stream(message: str, type: str, session_id: Optional[str] = None,
                         user_id=user_id,
                         title=title,
                         messages=messages_list,
-                        chat_id=chat_id_ref[0]
+                        chat_id=chat_id_ref[0],
+                        chat_type=chosen_type
                     )
                     chat_id_ref[0] = saved_chat_id
-                    
+                    # 保存完聊天记录后将id返回给前端
                     yield f"data: {json.dumps({'type': 'chat_id', 'chat_id': saved_chat_id, 'session_id': sid})}\n\n"
                 except Exception as save_error:
                     print(f"❌ [CHAT_STREAM] 保存聊天记录失败: {save_error}")
@@ -443,4 +444,5 @@ async def chat_stream_options():
             "Access-Control-Allow-Credentials": "true",
         }
     )
+
 

@@ -121,7 +121,7 @@ async def stream_paper_podcast(pdf_path: str):
                     # Text chunk
                     yield f"data: {json.dumps({'type': 'token', 'text': event}, ensure_ascii=False)}\n\n"
         except Exception as e:
-            yield f"data: {json.dumps({'type': 'error', 'text': str(e)}, ensure_ascii=False)}\n\n"
+            yield f"data: {json.dumps({'type': 'error', 'error': str(e)}, ensure_ascii=False)}\n\n"
             
     return StreamingResponse(
         event_generator(),

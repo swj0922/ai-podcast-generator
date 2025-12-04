@@ -57,7 +57,7 @@ const Settings = () => {
         provider: values.provider,
         model: values.model,
         api_key: values.apiKey || '',
-        dashscope_api_key: values.dashscopeApiKey || '',
+        tavily_api_key: values.tavilyApiKey || '',
         temperature: values.temperature || 0.7,
         max_tokens: values.maxTokens || 10000,
         top_p: values.topP !== undefined ? values.topP : 1,
@@ -81,7 +81,8 @@ const Settings = () => {
         tts_model: values.ttsModel || 'qwen-tts-flash',
         male_voice: values.maleVoice || 'Ethan',
         female_voice: values.femaleVoice || 'Cherry',
-        default_voice: values.defaultVoice || 'Cherry'
+        default_voice: values.defaultVoice || 'Cherry',
+        dashscope_api_key: values.dashscopeApiKey || ''
       };
       await axios.post('/api/settings/audio', payload);
       message.success('音频设置保存成功');
@@ -168,7 +169,7 @@ const Settings = () => {
           provider: ai.provider,
           model: ai.model,
           apiKey: ai.api_key,
-          dashscopeApiKey: ai.dashscope_api_key,
+          tavilyApiKey: ai.tavily_api_key,
           temperature: ai.temperature,
           maxTokens: ai.max_tokens,
           topP: ai.top_p !== undefined ? ai.top_p : 1,
@@ -180,13 +181,15 @@ const Settings = () => {
           tts_model: 'qwen-tts-flash',
           male_voice: 'Ethan',
           female_voice: 'Cherry',
-          default_voice: 'Cherry'
+          default_voice: 'Cherry',
+          dashscope_api_key: ''
         };
         audioForm.setFieldsValue({
           ttsModel: audio.tts_model,
           maleVoice: audio.male_voice,
           femaleVoice: audio.female_voice,
-          defaultVoice: audio.default_voice
+          defaultVoice: audio.default_voice,
+          dashscopeApiKey: audio.dashscope_api_key
         });
         
         setLoading(false);
@@ -351,10 +354,10 @@ const Settings = () => {
               <Row gutter={16}>
                 <Col span={24}>
                   <Form.Item
-                    name="dashscopeApiKey"
-                    label="DashScope API密钥（用于语音合成）"
+                    name="tavilyApiKey"
+                    label="Tavily API密钥（用于新闻搜索）"
                   >
-                    <TextArea rows={2} placeholder="如使用Qwen TTS合成语音，请在此填写DashScope密钥" />
+                    <TextArea rows={2} placeholder="用于新闻搜索，请填写 Tavily API Key" />
                   </Form.Item>
                 </Col>
               </Row>
@@ -448,6 +451,16 @@ const Settings = () => {
                       <Option value="Jennifer">Jennifer（女声）</Option>
                       <Option value="Ryan">Ryan（男声）</Option>
                     </Select>
+                  </Form.Item>
+                </Col>
+              </Row>
+              <Row gutter={16}>
+                <Col span={24}>
+                  <Form.Item
+                    name="dashscopeApiKey"
+                    label="DashScope API密钥（用于语音合成）"
+                  >
+                    <TextArea rows={2} placeholder="如使用Qwen TTS合成语音，请在此填写DashScope密钥" />
                   </Form.Item>
                 </Col>
               </Row>

@@ -34,8 +34,8 @@ rate_limiter = RateLimiter(max_requests_per_minute=10)
 def init_dashscope_api_key():
     try:
         from backend.core.settings_manager import settings_manager
-        ai_settings = settings_manager.get_ai_settings()
-        dashscope_key = (ai_settings.get('dashscope_api_key') or '').strip()
+        audio_settings = settings_manager.get_audio_settings()
+        dashscope_key = (audio_settings.get('dashscope_api_key') or '').strip()
         if dashscope_key:
             dashscope.api_key = dashscope_key
             return

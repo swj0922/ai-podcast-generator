@@ -9,12 +9,20 @@ import sys
 from datetime import datetime
 
 from fastapi import FastAPI
+try:
+    from dotenv import load_dotenv
+except Exception:
+    load_dotenv = None
 from fastapi.middleware.cors import CORSMiddleware
 
 # 添加项目根目录到系统路径
 project_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if project_root not in sys.path:
     sys.path.insert(0, project_root)
+
+env_path = os.path.join(project_root, ".env")
+if load_dotenv and os.path.exists(env_path):
+    load_dotenv(env_path)
 
 # 导入路由器
 from backend.api.routers import chat, podcasts, scripts, audio, settings, database, upload

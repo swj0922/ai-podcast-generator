@@ -47,13 +47,15 @@ class SettingsManager:
                     "top_p": 1.0,
                     "frequency_penalty": 0.0,
                     "api_key": "",
+                    "tavily_api_key": "",
                     "base_url": ""
                 },
                 "audio": {
                     "tts_model": "qwen3-tts-flash",
                     "default_voice": "Cherry",
                     "sample_rate": 24000,
-                    "bit_rate": 128000
+                    "bit_rate": 128000,
+                    "dashscope_api_key": ""
                 }
             }
             
@@ -92,12 +94,19 @@ class SettingsManager:
                 s["ai"]["api_key"] = api_key[:4] + "*" * (len(api_key) - 8) + api_key[-4:]
             else:
                 s.get("ai", {}).update({"api_key": api_key})
-            ds_key = s.get("ai", {}).get("dashscope_api_key", "")
-            if ds_key and len(ds_key) > 8:
-                s["ai"]["dashscope_api_key"] = ds_key[:4] + "*" * (len(ds_key) - 8) + ds_key[-4:]
+            tavily_key = s.get("ai", {}).get("tavily_api_key", "")
+            if tavily_key and len(tavily_key) > 8:
+                s["ai"]["tavily_api_key"] = tavily_key[:4] + "*" * (len(tavily_key) - 8) + tavily_key[-4:]
             else:
                 if "ai" in s:
-                    s["ai"]["dashscope_api_key"] = ds_key
+                    s["ai"]["tavily_api_key"] = tavily_key
+
+            ds_key = s.get("audio", {}).get("dashscope_api_key", "")
+            if ds_key and len(ds_key) > 8:
+                s["audio"]["dashscope_api_key"] = ds_key[:4] + "*" * (len(ds_key) - 8) + ds_key[-4:]
+            else:
+                if "audio" in s:
+                    s["audio"]["dashscope_api_key"] = ds_key
             return s
         except Exception:
             return settings
