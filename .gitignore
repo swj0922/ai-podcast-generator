@@ -60,6 +60,10 @@ yarn-error.log*
 # Babel cache
 /frontend/node_modules/.cache/babel-loader/
 
+# Frontend build cache
+/frontend/node_modules/.cache/
+*.pack
+
 # Database
 *.db
 

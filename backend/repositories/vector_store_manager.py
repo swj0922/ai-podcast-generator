@@ -177,6 +177,9 @@ class VectorStoreManager:
                 distances = results['distances'][0]
                 
                 for i in range(len(ids)):
+                    # ChromaDB默认使用余弦距离（cosine distance），范围是[0, 2]
+                    # 除以2将距离归一化到[0, 1]，然后用1减去得到相似度[0, 1]
+                    # 距离0（完全相同）→ 相似度1.0，距离2（完全相反）→ 相似度0.0
                     similarity = 1.0 - (distances[i] / 2.0)
                     
                     if similarity >= similarity_threshold:
